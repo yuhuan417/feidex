@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"feidex/internal/config"
@@ -43,16 +44,20 @@ func runFeishuSetup(mode config.FeishuSetupMode, args []string) int {
 	timeout := fs.Int("timeout", 600, "registration timeout in seconds")
 	qrImage := fs.String("qr-image", "", "optional PNG path for saved QR code")
 	frontendID := fs.String("frontend-id", "", "add or update a [[frontend]] entry instead of top-level [feishu]")
-	backend := fs.String("backend", "", "backend for the new frontend (codex or claude)")
+	backend := fs.String("backend", "", "backend for the new frontend (codex, claude, or dsh)")
 	if err := fs.Parse(args); err != nil {
 		return 1
+	}
+	resolvedAppSecret := strings.TrimSpace(*appSecret)
+	if resolvedAppSecret == "" && strings.TrimSpace(*appPair) == "" && strings.TrimSpace(*appID) != "" && mode != config.FeishuSetupNew {
+		resolvedAppSecret = strings.TrimSpace(os.Getenv("FEIDEX_SETUP_APP_SECRET"))
 	}
 	if err := setupFeishu(mode, config.FeishuSetupOptions{
 		ConfigPath: *configPath,
 		Workspace:  *workspace,
 		AppPair:    *appPair,
 		AppID:      *appID,
-		AppSecret:  *appSecret,
+		AppSecret:  resolvedAppSecret,
 		Domain:     *domain,
 		Timeout:    time.Duration(*timeout) * time.Second,
 		QRImage:    *qrImage,
@@ -67,7 +72,7 @@ func runFeishuSetup(mode config.FeishuSetupMode, args []string) int {
 
 func printFeishuUsage() {
 	fmt.Println(`Usage:
-  feidex feishu setup [--config config.toml] [--frontend-id id] [--backend codex|claude] [--domain feishu|lark]
-  feidex feishu new [--config config.toml] [--frontend-id id] [--backend codex|claude]
-  feidex feishu bind --app app_id:app_secret [--config config.toml] [--frontend-id id] [--domain feishu|lark]`)
+  feidex feishu setup [--config config.toml] [--frontend-id id] [--backend codex|claude|dsh] [--domain feishu|lark]
+  feidex feishu new [--config config.toml] [--frontend-id id] [--backend codex|claude|dsh]
+  feidex feishu bind --app app_id:app_secret [--config config.toml] [--frontend-id id] [--backend codex|claude|dsh] [--domain feishu|lark]`)
 }

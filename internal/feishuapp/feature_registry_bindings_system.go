@@ -27,6 +27,12 @@ func appendFeatureBindingsSystem(bindings map[string]featureBinding, inputs Feat
 		Render:        inputs.render("menu.claude_upgrade"),
 		PortActions:   []string{"menu.claude_upgrade"},
 	}
+	bindings["menu.dsh_status"] = featureBinding{
+		Commands:      map[string]featureCommandBinding{"dsh": inputs.command("dsh")},
+		RenderActions: []string{"menu.dsh_status"},
+		Render:        inputs.render("menu.dsh_status"),
+		PortActions:   []string{"menu.dsh_status", "dsh.reconnect"},
+	}
 	bindings["menu.upgrade"] = featureBinding{
 		Commands:    map[string]featureCommandBinding{"upgrade": inputs.command("upgrade")},
 		PortActions: []string{"menu.upgrade"},

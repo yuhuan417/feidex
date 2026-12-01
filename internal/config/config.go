@@ -23,6 +23,7 @@ type Config struct {
 	Frontends  []FrontendConfig `toml:"frontend"`
 	Codex      CodexConfig      `toml:"codex"`
 	Claude     ClaudeConfig     `toml:"claude"`
+	DSH        DSHConfig        `toml:"dsh"`
 	Daemon     DaemonConfig     `toml:"daemon"`
 	Workspaces []Workspace      `toml:"workspace"`
 }
@@ -87,6 +88,15 @@ type ClaudeConfig struct {
 	PermissionPromptToolStdio  bool     `toml:"permission_prompt_tool_stdio"`
 }
 
+type DSHConfig struct {
+	SocketPath      string   `toml:"socket_path"`
+	Model           string   `toml:"model"`
+	ReasoningEffort string   `toml:"reasoning_effort"`
+	ModelOptions    []string `toml:"model_options"`
+	PermissionMode  string   `toml:"permission_mode"`
+	AgentPreset     string   `toml:"agent_preset"`
+}
+
 type DaemonConfig struct {
 	ServiceName string `toml:"service_name"`
 }
@@ -94,6 +104,7 @@ type DaemonConfig struct {
 const (
 	RuntimeBackendCodex  = "codex"
 	RuntimeBackendClaude = "claude"
+	RuntimeBackendDSH    = "dsh"
 	DefaultFrontendID    = "default"
 )
 
@@ -220,6 +231,12 @@ func (c *Config) Normalize(baseDir string) error {
 		return fmt.Errorf("unsupported claude.permission_mode %q", c.Claude.PermissionMode)
 	}
 	c.Claude.SystemPrompt = strings.TrimSpace(c.Claude.SystemPrompt)
+	c.DSH.SocketPath = strings.TrimSpace(c.DSH.SocketPath)
+	c.DSH.Model = strings.TrimSpace(c.DSH.Model)
+	c.DSH.ReasoningEffort = strings.TrimSpace(c.DSH.ReasoningEffort)
+	c.DSH.ModelOptions = normalizeStringList(c.DSH.ModelOptions)
+	c.DSH.PermissionMode = strings.TrimSpace(c.DSH.PermissionMode)
+	c.DSH.AgentPreset = strings.TrimSpace(c.DSH.AgentPreset)
 	level, err := NormalizeLogLevel(c.Log.Level)
 	if err != nil {
 		return err
@@ -293,6 +310,7 @@ func (c *Config) Normalize(baseDir string) error {
 		if ws.ClaudePermissionMode != "" && !isSupportedClaudePermissionMode(ws.ClaudePermissionMode) {
 			return fmt.Errorf("workspace %q has unsupported claude_permission_mode %q", ws.ID, ws.ClaudePermissionMode)
 		}
+		ws.DSHPermissionMode = strings.TrimSpace(ws.DSHPermissionMode)
 		if _, ok := seen[ws.ID]; ok {
 			return fmt.Errorf("duplicate workspace id %q", ws.ID)
 		}
@@ -317,9 +335,9 @@ func normalizeFeishuConfig(cfg *FeishuConfig) error {
 	}
 	cfg.Backend = normalizeBackendName(cfg.Backend)
 	switch cfg.Backend {
-	case "", RuntimeBackendCodex, RuntimeBackendClaude:
+	case "", RuntimeBackendCodex, RuntimeBackendClaude, RuntimeBackendDSH:
 	default:
-		return fmt.Errorf("unsupported feishu.backend %q; must be unset, %q, or %q", cfg.Backend, RuntimeBackendCodex, RuntimeBackendClaude)
+		return fmt.Errorf("unsupported feishu.backend %q; must be unset, %q, %q, or %q", cfg.Backend, RuntimeBackendCodex, RuntimeBackendClaude, RuntimeBackendDSH)
 	}
 	domain, err := normalizeFeishuDomain(cfg.Domain)
 	if err != nil {
@@ -459,6 +477,8 @@ func normalizeBackendName(value string) string {
 		return RuntimeBackendCodex
 	case RuntimeBackendClaude:
 		return RuntimeBackendClaude
+	case RuntimeBackendDSH:
+		return RuntimeBackendDSH
 	default:
 		return strings.ToLower(strings.TrimSpace(value))
 	}

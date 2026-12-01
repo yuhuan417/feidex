@@ -19,6 +19,7 @@ type AgentBinding struct {
 	ApprovalPolicyOverride          string                        `json:"approval_policy_override,omitempty"`
 	MultiAgentModeOverride          string                        `json:"multi_agent_mode_override,omitempty"`
 	ClaudePermissionMode            string                        `json:"claude_permission_mode,omitempty"`
+	DSHPermissionMode               string                        `json:"dsh_permission_mode,omitempty"`
 	PendingMessage                  *AgentBindingPendingMessage   `json:"pending_message,omitempty"`
 	PendingMessages                 []*AgentBindingPendingMessage `json:"pending_messages,omitempty"`
 	Status                          string                        `json:"status"`
@@ -45,6 +46,8 @@ type BotProfile struct {
 	ClaudeSmallModel        string `json:"claude_small_model,omitempty"`
 	ClaudeSubagentModel     string `json:"claude_subagent_model,omitempty"`
 	ClaudePermissionMode    string `json:"claude_permission_mode,omitempty"`
+	DSHModel                string `json:"dsh_model,omitempty"`
+	DSHPermissionMode       string `json:"dsh_permission_mode,omitempty"`
 	CreatedAt               int64  `json:"created_at"`
 	UpdatedAt               int64  `json:"updated_at"`
 }

@@ -80,6 +80,8 @@ type Bindings struct {
 	InteractionLifecycle       interaction.LifecycleService
 	ModelAcknowledgements      modelconfig.AcknowledgementService
 	ClaudeFactory              func(config.ClaudeConfig) ClaudeCore
+	DSHFactory                 func(config.DSHConfig) DSHCore
+	DSHStatus                  DSHStatusService
 	BackendMaintenance         map[string]*backendmaintenance.Service
 	MaintenanceRunners         map[string]maintenance.OperationRunner
 	RoutingConfiguration       compositionkit.RoutingConfiguration

@@ -5,6 +5,7 @@ import (
 	backendadapter "feidex/internal/adapter/backend"
 	claudeadapter "feidex/internal/adapter/backend/claude"
 	codexadapter "feidex/internal/adapter/backend/codex"
+	dshadapter "feidex/internal/adapter/backend/dsh"
 	"feidex/internal/adapter/feishu/threadview"
 	appstate "feidex/internal/adapter/storage/json/scoped"
 	"feidex/internal/application/conversation"
@@ -33,6 +34,7 @@ type ConversationPortInputs struct {
 	ThreadBinding             conversation.ThreadBindingDependencies
 	ConversationConfiguration conversation.Configuration
 	ContinueClaude            func(string, string) error
+	ContinueDSH               func(string, string) error
 }
 
 func ConversationPorts(inputs ConversationPortInputs) conversation.Dependencies {
@@ -56,6 +58,7 @@ func ConversationPorts(inputs ConversationPortInputs) conversation.Dependencies 
 	}
 	deps.Gateway = backendadapter.ConversationGateway{Selected: deps.Backend, Gateways: map[string]conversation.Gateway{
 		domainbackend.BackendClaude: claudeadapter.ConversationGateway{Client: func() claudeadapter.ConversationClient { return runtime.currentClaudeCore() }, Continue: inputs.ContinueClaude},
+		domainbackend.BackendDSH:    dshadapter.ConversationGateway{Client: func() dshadapter.ConversationClient { return runtime.currentDSHCore() }, Continue: inputs.ContinueDSH},
 		domainbackend.BackendCodex: codexadapter.ConversationGateway{
 			Client:        func() (codexadapter.ConversationClient, error) { return runtime.requireCodexClient() },
 			Configuration: inputs.ConversationConfiguration,
@@ -92,19 +95,27 @@ func renderThreadsCard(inputs threadCardInputs, key string, all bool) (map[strin
 	if err != nil {
 		return nil, err
 	}
-	if inputs.Backend() == domainbackend.BackendClaude {
+	switch inputs.Backend() {
+	case domainbackend.BackendClaude:
 		return threadview.RenderClaudeThreadsCard(key, sess, ws, inputs.Backend(), inputs.Config.Claude, items, all)
+	case domainbackend.BackendDSH:
+		return threadview.RenderDSHThreadsCard(key, sess, ws, inputs.Backend(), inputs.Config.DSH, items, all)
+	default:
+		return threadview.RenderCodexThreadsCard(key, sess, *ws, inputs.Backend(), items, all)
 	}
-	return threadview.RenderCodexThreadsCard(key, sess, *ws, inputs.Backend(), items, all)
 }
 func forkReplyMessage(backend, id string) string {
-	if backend == domainbackend.BackendClaude {
+	switch backend {
+	case domainbackend.BackendClaude:
 		if strings.TrimSpace(id) == "" {
 			return "prepared to fork current session. new Claude branch session will be created and switched on next message."
 		}
 		return "forked current session and switched to new branch session."
+	case domainbackend.BackendDSH:
+		return "已分叉当前 DSH 会话并切换到新分支会话。"
+	default:
+		return "forked current thread and switched to new branch thread."
 	}
-	return "forked current thread and switched to new branch thread."
 }
 func interruptConversation(conversations *conversation.Service, deps BackendRuntimeDeps, ctx context.Context, key string, sess *domain.Session) error {
 	err := conversations.InterruptActiveTurn(ctx, key, sess)
@@ -134,7 +145,7 @@ func ConversationRecoveryPorts(
 		if owner != nil {
 			currentView.backend = owner.Backend()
 		}
-		if currentView.configuredBackend() == domainbackend.BackendClaude {
+		if b := currentView.configuredBackend(); b == domainbackend.BackendClaude || b == domainbackend.BackendDSH {
 			return conversation.RecoveryEndpoint{LazyResume: true}, nil
 		}
 		client, err := runtime.requireCodexClient()

@@ -64,6 +64,9 @@ func buildBackendConfigurationService(inputs BackendConfigurationInputs) appback
 			HandleClaudeModelCommand: func(msg *feishu.InboundMessage, args []string) error {
 				return modelCommands.CommandClaudeModel(msg, args)
 			},
+			HandleDSHModelCommand: func(msg *feishu.InboundMessage, args []string) error {
+				return modelCommands.CommandDSHModel(msg, args)
+			},
 		},
 		Claude: appbackend.ConfigurationClaudeDeps{
 			CompleteModelSet: func(action *feishu.CardAction, modelID string) (*callback.CardActionTriggerResponse, error) {
@@ -77,6 +80,20 @@ func buildBackendConfigurationService(inputs BackendConfigurationInputs) appback
 			},
 			CompleteEffortSet: func(action *feishu.CardAction, effort string) (*callback.CardActionTriggerResponse, error) {
 				return modelCommands.CompleteClaudeEffortSet(action, effort)
+			},
+		},
+		DSH: appbackend.ConfigurationDSHDeps{
+			CompleteModelSet: func(action *feishu.CardAction, modelID string) (*callback.CardActionTriggerResponse, error) {
+				return modelCommands.CompleteDSHModelSet(action, modelID)
+			},
+			CompleteModelOptionAdd: func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
+				return modelCommands.CompleteDSHModelOptionAdd(action)
+			},
+			CompleteModelOptionRemove: func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
+				return modelCommands.CompleteDSHModelOptionRemove(action)
+			},
+			CompleteEffortSet: func(action *feishu.CardAction, effort string) (*callback.CardActionTriggerResponse, error) {
+				return modelCommands.CompleteDSHEffortSet(action, effort)
 			},
 		},
 		Codex: appbackend.ConfigurationCodexDeps{

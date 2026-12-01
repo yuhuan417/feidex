@@ -152,7 +152,7 @@ func helpGroupLabel(kind, group string) string {
 	switch backend.NormalizeBackend(kind) {
 	case backend.BackendCodex:
 		return "thread"
-	case backend.BackendClaude:
+	case backend.BackendClaude, backend.BackendDSH:
 		return "session"
 	default:
 		return "conversation"

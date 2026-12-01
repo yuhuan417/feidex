@@ -18,6 +18,7 @@ import (
 // Backend clients come from the frontend composition; Feishu transport is adapter-owned.
 type CodexClient = frontendclients.CodexClient
 type ClaudeCore = frontendclients.ClaudeCore
+type DSHCore = frontendclients.DSHCore
 type FeishuClient = feishutransport.Client
 
 type releaseClient interface {
@@ -41,6 +42,7 @@ type claudeInstallManager interface {
 var (
 	newCodexClient   = func(cfg config.CodexConfig) CodexClient { return codexrpc.New(cfg) }
 	newClaudeCore    func(func(config.ClaudeConfig) ClaudeCore, config.ClaudeConfig) ClaudeCore
+	newDSHCore       func(func(config.DSHConfig) DSHCore, config.DSHConfig) DSHCore
 	newFeishuClient  = func(cfg config.FeishuConfig) FeishuClient { return feishu.New(cfg) }
 	newDaemonManager = daemon.NewManager
 	newReleaseClient = func() releaseClient {
@@ -59,6 +61,12 @@ var (
 // would create a Go global-initialization cycle through command handlers.
 func init() {
 	newClaudeCore = func(factory func(config.ClaudeConfig) ClaudeCore, cfg config.ClaudeConfig) ClaudeCore {
+		return factory(cfg)
+	}
+	newDSHCore = func(factory func(config.DSHConfig) DSHCore, cfg config.DSHConfig) DSHCore {
+		if factory == nil {
+			return nil
+		}
 		return factory(cfg)
 	}
 }

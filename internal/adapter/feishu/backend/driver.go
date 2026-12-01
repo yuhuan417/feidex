@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"feidex/internal/config"
+	domainworkspace "feidex/internal/domain/workspace"
 	"feidex/internal/feishu"
 	"feidex/internal/state"
 
@@ -99,9 +100,10 @@ type ConversationPermissionCommandRequest struct {
 }
 
 type ConversationPermissionRenderDeps struct {
-	Permissions    interface{ Config() *config.Config }
-	Session        func(sessionKey string) *conversation.Session
-	FormatMenuBody func(action, body string) string
+	Permissions          interface{ Config() *config.Config }
+	Session              func(sessionKey string) *conversation.Session
+	FormatMenuBody       func(action, body string) string
+	DSHPermissionOptions func() []domainworkspace.SettingOption
 }
 
 type WorkspacePermissionUpdateDeps struct {
@@ -175,6 +177,8 @@ func DriverForKind(kind string) Driver {
 		return codexDriver{}
 	case domainbackend.BackendClaude:
 		return claudeDriver{}
+	case domainbackend.BackendDSH:
+		return dshDriver{}
 	default:
 		return unsupportedDriver{rawKind: strings.TrimSpace(kind)}
 	}
@@ -182,6 +186,7 @@ func DriverForKind(kind string) Driver {
 
 type codexDriver struct{}
 type claudeDriver struct{}
+type dshDriver struct{}
 
 type backendRuntimeDriver struct {
 	displayName string

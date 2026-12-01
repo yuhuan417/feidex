@@ -46,18 +46,30 @@ func (s CommandSpec) Matches(kind string, fields []string) bool {
 	case "skills":
 		return ExactOrSingleArgCommand(fields, "reload")
 	case "thread":
-		return kind != backend.BackendClaude && MatchThreadCommand(fields)
+		return kind != backend.BackendClaude && kind != backend.BackendDSH && MatchThreadCommand(fields)
 	case "session":
 		return kind != backend.BackendCodex && MatchSessionCommand(fields)
 	case "threads":
-		return kind != backend.BackendClaude && ExactCommand(fields)
+		return kind != backend.BackendClaude && kind != backend.BackendDSH && ExactCommand(fields)
 	case "workspace":
-		if kind == backend.BackendClaude {
+		if kind == backend.BackendClaude || kind == backend.BackendDSH {
 			return MatchClaudeWorkspaceCommand(fields)
 		}
 		return MatchWorkspaceCommand(fields)
 	case "model":
-		return MatchModelCommand(fields) && !(kind == backend.BackendClaude && len(fields) >= 2 && strings.TrimSpace(fields[1]) == "plan")
+		if !MatchModelCommand(fields) {
+			return false
+		}
+		if kind == backend.BackendClaude && len(fields) >= 2 && strings.TrimSpace(fields[1]) == "plan" {
+			return false
+		}
+		if kind == backend.BackendDSH && len(fields) >= 2 {
+			switch strings.TrimSpace(fields[1]) {
+			case "plan", "review", "small", "subagent":
+				return false
+			}
+		}
+		return true
 	case "effort":
 		return MatchEffortCommand(fields)
 	case "fast":
@@ -68,6 +80,8 @@ func (s CommandSpec) Matches(kind string, fields []string) bool {
 		return MatchCodexCommand(fields)
 	case "claude":
 		return MatchClaudeCommand(fields)
+	case "dsh":
+		return MatchDSHCommand(fields)
 	case "upgrade":
 		return MatchUpgradeCommand(fields)
 	default:

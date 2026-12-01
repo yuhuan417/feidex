@@ -28,7 +28,9 @@ func (s Service) Set(key, threadID string, setting routing.Setting, value string
 	case routing.MultiAgent:
 		options = workspace.MultiAgentModeOptions()
 	case routing.Permissions:
-		if value != "" && value != "default" && value != "acceptEdits" && value != "bypassPermissions" {
+		// Claude modes and DSH permission presets are both validated at the backend layer;
+		// allow non-empty preset names here while rejecting control whitespace.
+		if strings.ContainsAny(value, "\r\n\t ") {
 			return nil, fmt.Errorf("不支持的权限模式")
 		}
 	default:

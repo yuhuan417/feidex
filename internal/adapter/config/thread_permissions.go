@@ -7,14 +7,19 @@ import (
 )
 
 type ThreadPermissionRepository struct {
-	Source Source
-	Scope  *appstate.Store
+	Source  Source
+	Scope   *appstate.Store
+	Backend func() string
 }
 
 func (r ThreadPermissionRepository) PermissionRevision(key string) threadsettings.PermissionRevision {
+	backend := ""
+	if r.Backend != nil {
+		backend = r.Backend()
+	}
 	r.Source.ConfigMu().RLock()
 	defer r.Source.ConfigMu().RUnlock()
-	result := threadsettings.PermissionRevision{Session: r.Scope.Session(key), Profile: r.Scope.BotProfile()}
+	result := threadsettings.PermissionRevision{Backend: backend, Session: r.Scope.Session(key), Profile: r.Scope.BotProfile()}
 	if result.Session != nil {
 		result.Binding = r.Scope.AgentBinding(result.Session.BindingID)
 		if ws := fileconfig.FindWorkspace(r.Source.Config(), result.Session.WorkspaceID); ws != nil {
@@ -22,7 +27,11 @@ func (r ThreadPermissionRepository) PermissionRevision(key string) threadsetting
 			result.Workspace = &copy
 		}
 	}
-	result.Default = r.Source.Config().Claude.PermissionMode
-	result.AllowBypass = r.Source.Config().Claude.DangerouslySkipPermissions
+	if backend == fileconfig.RuntimeBackendDSH {
+		result.Default = r.Source.Config().DSH.PermissionMode
+	} else {
+		result.Default = r.Source.Config().Claude.PermissionMode
+		result.AllowBypass = r.Source.Config().Claude.DangerouslySkipPermissions
+	}
 	return result
 }

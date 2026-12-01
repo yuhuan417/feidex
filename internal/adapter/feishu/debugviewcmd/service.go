@@ -671,6 +671,18 @@ func (s UsageService) RenderClaudeUsageBody(sess *conversation.Session) string {
 	return body
 }
 
+// RenderDSHUsageBody renders the DSH usage body.
+func (s UsageService) RenderDSHUsageBody(sess *conversation.Session) string {
+	if sess == nil || strings.TrimSpace(sess.ActiveThreadID) == "" {
+		return s.app.DebugPrimaryConversationMissingLabel("dsh") + "。"
+	}
+	body := "当前会话暂无 DSH usage 数据。"
+	if usage, ok := NewUsageService(s.app).CurrentClaudeThreadUsage(sess.ActiveThreadID); ok {
+		body = RenderClaudeThreadUsageCardBody(s.app.DebugCurrentThreadLabel(sess), sess.ActiveThreadID, usage)
+	}
+	return body
+}
+
 // RenderCodexUsageBody renders the Codex usage body.
 func (s UsageService) RenderCodexUsageBody(sess *conversation.Session) string {
 	if sess == nil || strings.TrimSpace(sess.ActiveThreadID) == "" {

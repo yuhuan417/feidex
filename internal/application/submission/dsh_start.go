@@ -1,0 +1,146 @@
+package submission
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"feidex/internal/domain/conversation"
+	domainsubmission "feidex/internal/domain/submission"
+	"feidex/internal/domain/workspace"
+)
+
+// StartNextDSHSubmissionWithFailureNotice starts a non-steer DSH submission.
+func (s SubmissionQueueService) StartNextDSHSubmissionWithFailureNotice(sessionKey string, sess *conversation.Session, sub *domainsubmission.Submission, ws *workspace.Workspace, notifyFailure bool) error {
+	return s.StartNextDSHSubmissionWithFailureNoticeEx(sessionKey, sess, sub, ws, notifyFailure, false, "")
+}
+
+// StartNextDSHSubmissionWithFailureNoticeEx handles DSH submission startup and steer.
+func (s SubmissionQueueService) StartNextDSHSubmissionWithFailureNoticeEx(sessionKey string, sess *conversation.Session, sub *domainsubmission.Submission, ws *workspace.Workspace, notifyFailure, steer bool, expectedTurnID string) error {
+	a := s.Deps
+	appState := a.AppState
+	var dshClient QueueDSHClient
+	if a.DSHClient != nil {
+		dshClient = a.DSHClient()
+	}
+	if dshClient == nil {
+		err := fmt.Errorf("dsh backend not initialized")
+		threadID := ""
+		if sess != nil {
+			threadID = strings.TrimSpace(sess.ActiveThreadID)
+		}
+		s.HandleSubmissionStartFailure(sessionKey, threadID, sub, err, notifyFailure)
+		return err
+	}
+
+	threadID := strings.TrimSpace(sess.ActiveThreadID)
+	if !steer && !(sub != nil && conversation.CanResumeThreadForWorkspace(sess, sub.WorkspaceID)) {
+		threadID = ""
+		conversation.ClearThreadContext(sess)
+	}
+
+	promptText := strings.TrimSpace(sub.InputText)
+	imagePaths := make([]string, 0, len(sub.Attachments))
+	for _, att := range sub.Attachments {
+		if strings.TrimSpace(att.LocalPath) != "" {
+			if strings.EqualFold(strings.TrimSpace(att.Kind), "image") {
+				imagePaths = append(imagePaths, strings.TrimSpace(att.LocalPath))
+			} else if strings.TrimSpace(att.Name) != "" {
+				if promptText != "" {
+					promptText += "\n"
+				}
+				promptText += fmt.Sprintf("[附件 %s: %s]", att.Name, att.LocalPath)
+			}
+		}
+	}
+	if promptText == "" && len(imagePaths) == 0 {
+		err := fmt.Errorf("submission %q has no input", sub.ID)
+		s.HandleSubmissionStartFailure(sessionKey, threadID, sub, err, notifyFailure)
+		return err
+	}
+
+	if steer {
+		if threadID == "" {
+			err := fmt.Errorf("dsh steer requires an active session")
+			s.HandleSubmissionStartFailure(sessionKey, threadID, sub, err, notifyFailure)
+			return err
+		}
+		if expectedTurnID == "" {
+			expectedTurnID = strings.TrimSpace(sess.ActiveTurnID)
+		}
+		turnCtx, turnCancel := context.WithTimeout(a.context(), 30*time.Second)
+		err := dshClient.StartSteerTurn(turnCtx, sessionKey, sub.ID, threadID, expectedTurnID, promptText, imagePaths)
+		turnCancel()
+		if err != nil {
+			s.HandleSubmissionStartFailure(sessionKey, threadID, sub, err, notifyFailure)
+			return err
+		}
+		sub.ThreadID = threadID
+		sub.TurnID = expectedTurnID
+		sub.Status = domainsubmission.SubmissionStatusRunning.String()
+		_ = appState.MarkSubmissionRunning(sub.ID, threadID, expectedTurnID)
+		a.ReplyContinuation.RecordSubmissionSourceLinks(sub)
+		a.MarkSubmissionRunningReactions(sub)
+		return nil
+	}
+
+	snapshot, err := s.modelSnapshot(sess, sub)
+	if err != nil {
+		s.HandleSubmissionStartFailure(sessionKey, threadID, sub, err, notifyFailure)
+		return err
+	}
+
+	ensureCtx, ensureCancel := context.WithTimeout(a.context(), 30*time.Second)
+	dshSessionID, err := dshClient.EnsureSession(ensureCtx, sessionKey, ws, threadID, snapshot.Model)
+	ensureCancel()
+	if err != nil && threadID != "" {
+		slog.Warn("DSH session resume failed; starting fresh session",
+			"session_key", sessionKey,
+			"submission_id", sub.ID,
+			"session_id", threadID,
+			"error", err,
+		)
+		conversation.ClearThreadContext(sess)
+		_ = appState.SaveSession(sess)
+		ensureCtx, ensureCancel = context.WithTimeout(a.context(), 30*time.Second)
+		dshSessionID, err = dshClient.EnsureSession(ensureCtx, sessionKey, ws, "", snapshot.Model)
+		ensureCancel()
+	}
+	if err != nil {
+		s.HandleSubmissionStartFailure(sessionKey, threadID, sub, err, notifyFailure)
+		return err
+	}
+
+	conversation.SetThreadContext(sess, sub.WorkspaceID, dshSessionID, firstNonEmpty(strings.TrimSpace(sess.ActiveThreadName), "DSH"), firstNonEmpty(strings.TrimSpace(sess.ActiveThreadPreview), truncate(promptText, 48)))
+	conversation.UpsertActiveOperation(sess, conversation.SessionActiveOperation{
+		Kind:         conversation.OpKindSubmission,
+		SubmissionID: sub.ID,
+		ThreadID:     dshSessionID,
+	})
+	sess.Status = conversation.SessionStatusTurnStarting.String()
+	sub.ThreadID = dshSessionID
+	sub.Status = domainsubmission.SubmissionStatusRunning.String()
+	a.RuntimeState.NotePendingTurnBinding(dshSessionID, sessionKey, sub.ID)
+	if err := appState.SaveSession(sess); err != nil {
+		a.RuntimeState.ClearPendingTurnBindingForSubmission(dshSessionID, sub.ID)
+		return err
+	}
+	if err := appState.MarkSubmissionRunning(sub.ID, dshSessionID, ""); err != nil {
+		a.RuntimeState.ClearPendingTurnBindingForSubmission(dshSessionID, sub.ID)
+		return err
+	}
+	a.LiveThread.MarkSessionThreadLive(sessionKey, dshSessionID)
+	a.ReplyContinuation.RecordSubmissionSourceLinks(sub)
+	a.MarkSubmissionRunningReactions(sub)
+
+	turnCtx, turnCancel := context.WithTimeout(a.context(), 30*time.Second)
+	err = dshClient.StartTurn(turnCtx, sessionKey, sub.ID, dshSessionID, promptText, imagePaths)
+	turnCancel()
+	if err != nil {
+		s.HandleSubmissionStartFailure(sessionKey, dshSessionID, sub, err, notifyFailure)
+		return err
+	}
+	return nil
+}

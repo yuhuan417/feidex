@@ -9,4 +9,5 @@ type Workspace struct {
 	SandboxMode          string `toml:"sandbox_mode"`
 	MultiAgentMode       string `toml:"multi_agent_mode"`
 	ClaudePermissionMode string `toml:"claude_permission_mode"`
+	DSHPermissionMode    string `toml:"dsh_permission_mode"`
 }

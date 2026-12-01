@@ -56,6 +56,13 @@ func appendWorkspaceSummary(lines []string, view workspaceapp.View) []string {
 				override = "`" + value + "`"
 			}
 			lines = append(lines, "默认 Claude 权限: `"+mode+"`", "工作区覆盖: "+override)
+		} else if view.Backend == backend.BackendDSH {
+			mode := firstNonEmpty(strings.TrimSpace(ws.DSHPermissionMode), strings.TrimSpace(view.DSHPermissionMode), "default")
+			override := "跟随全局"
+			if value := strings.TrimSpace(ws.DSHPermissionMode); value != "" {
+				override = "`" + value + "`"
+			}
+			lines = append(lines, "默认 DSH 权限: `"+mode+"`", "工作区覆盖: "+override)
 		} else {
 			lines = append(lines, "默认 sandbox: `"+ws.SandboxMode+"`", "默认 policy: `"+ws.ApprovalPolicy+"`", "默认 multi-agent: `"+ws.MultiAgentMode+"`")
 		}

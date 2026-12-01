@@ -63,6 +63,8 @@ func backendDisplayName(kind string) string {
 		return "Codex"
 	case "claude":
 		return "Claude"
+	case "dsh":
+		return "DSH"
 	default:
 		return ""
 	}

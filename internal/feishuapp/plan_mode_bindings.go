@@ -132,6 +132,46 @@ func PlanModePorts(inputs PlanModePortInputs) planmode.Dependencies {
 		StartWorkspaceThreadFn: func(key string, sess *conversation.Session, ws *config.Workspace) (*conversation.ThreadBinding, error) {
 			return inputs.Conversations.StartWorkspaceThread(key, sess, ws)
 		},
+		ConfigureDSHPlanModeFn: func(ctx context.Context, sessionKey, option string) (bool, error) {
+			core := deps.currentBackend().runtime.currentDSHCore()
+			if core == nil {
+				return false, fmt.Errorf("DSH runtime unavailable")
+			}
+			stateStore := deps.stateView
+			if stateStore == nil {
+				return false, fmt.Errorf("session state unavailable")
+			}
+			sess := stateStore.Session(sessionKey)
+			if sess == nil || strings.TrimSpace(sess.ActiveThreadID) == "" {
+				return false, fmt.Errorf("当前没有活动会话，请先发送消息或创建会话")
+			}
+			threadID := strings.TrimSpace(sess.ActiveThreadID)
+			var target bool
+			switch strings.TrimSpace(option) {
+			case "on":
+				target = true
+			case "off":
+				target = false
+			default:
+				current, err := core.PlanGet(ctx, threadID)
+				if err != nil {
+					return false, err
+				}
+				target = !current.Active
+			}
+			res, err := core.PlanSet(ctx, threadID, target)
+			if err != nil {
+				return false, err
+			}
+			enabled := res.Active
+			if enabled {
+				sess.ActiveThreadCollaborationMode = &conversation.SessionCollaborationMode{Mode: "plan"}
+			} else {
+				sess.ActiveThreadCollaborationMode = nil
+			}
+			_ = stateStore.SaveSession(sess)
+			return enabled, nil
+		},
 	}
 }
 

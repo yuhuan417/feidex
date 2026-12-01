@@ -1,0 +1,37 @@
+{
+  "name": "dsh-feidex-bridge",
+  "version": "0.2.0",
+  "type": "module",
+  "description": "Feidex JSON-RPC bridge plugin for DeepSeek Harness Web profile, sharing live sessions, controls, and Feishu QR bot onboarding.",
+  "license": "MIT",
+  "exports": {
+    ".": "./index.mjs",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "files": [
+    "index.mjs",
+    "bridge.mjs",
+    "qr.mjs",
+    "feishu-onboarding.mjs",
+    "web-routes.mjs",
+    "client.js",
+    "cordis.patch.yml",
+    "README.md"
+  ]
+}

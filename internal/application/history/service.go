@@ -63,7 +63,7 @@ func (s Service) Snapshot(ctx context.Context, key string) (Snapshot, error) {
 	kind := s.Backend()
 	sess := s.Repository.Session(key)
 	if sess == nil || strings.TrimSpace(sess.ActiveThreadID) == "" {
-		if kind == backend.BackendClaude {
+		if kind == backend.BackendClaude || kind == backend.BackendDSH {
 			return Snapshot{}, fmt.Errorf("当前没有活动会话")
 		}
 		return Snapshot{}, fmt.Errorf("当前没有活动线程")

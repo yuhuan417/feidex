@@ -553,3 +553,27 @@ func TestSignalNotifyContextHelper(t *testing.T) {
 		t.Fatal("expected canceled context")
 	}
 }
+
+func TestRunFeishuBindReadsSecretFromEnv(t *testing.T) {
+	resetMainStubs()
+	defer resetMainStubs()
+
+	t.Setenv("FEIDEX_SETUP_APP_SECRET", "env-secret-value")
+	var capturedMode config.FeishuSetupMode
+	var capturedOpts config.FeishuSetupOptions
+	setupFeishu = func(mode config.FeishuSetupMode, opts config.FeishuSetupOptions) error {
+		capturedMode = mode
+		capturedOpts = opts
+		return nil
+	}
+
+	if got := runFeishu([]string{"bind", "--app-id", "cli_test123", "--frontend-id", "dsh", "--backend", "dsh"}); got != 0 {
+		t.Fatalf("runFeishu(bind env secret) = %d, want 0", got)
+	}
+	if capturedMode != config.FeishuSetupBind {
+		t.Fatalf("mode = %q, want bind", capturedMode)
+	}
+	if capturedOpts.AppID != "cli_test123" || capturedOpts.AppSecret != "env-secret-value" || capturedOpts.Backend != "dsh" {
+		t.Fatalf("opts = %+v, want env secret and backend=dsh", capturedOpts)
+	}
+}

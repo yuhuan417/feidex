@@ -119,11 +119,15 @@ type debugConversationBackendAdapter struct {
 
 func (a debugConversationBackendAdapter) RenderUsageBody(sess *conversation.Session) string {
 	backend := a.backend()
-	if backend == domainbackend.BackendClaude {
+	if backend == domainbackend.BackendClaude || backend == domainbackend.BackendDSH {
 		if sess == nil || strings.TrimSpace(sess.ActiveThreadID) == "" {
-			return a.missingLabel(domainbackend.BackendClaude) + "。"
+			return a.missingLabel(backend) + "。"
 		}
-		body := "当前会话暂无 Claude usage 数据。"
+		noun := "Claude"
+		if backend == domainbackend.BackendDSH {
+			noun = "DSH"
+		}
+		body := "当前会话暂无 " + noun + " usage 数据。"
 		if a.runtimeState.tracker != nil {
 			if usage, ok := a.runtimeState.tracker.GetClaudeThreadUsage(sess.ActiveThreadID); ok {
 				body = appdebugviewcmd.RenderClaudeThreadUsageCardBody(a.threadLabel(sess), sess.ActiveThreadID, usage)

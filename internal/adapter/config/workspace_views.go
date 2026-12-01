@@ -22,11 +22,12 @@ type WorkspaceViewScopes interface {
 }
 
 type WorkspaceViewRepository struct {
-	Config     *fileconfig.Config
-	ConfigPath string
-	Backend    func() string
-	Mutex      *sync.RWMutex
-	Scopes     WorkspaceViewScopes
+	Config               *fileconfig.Config
+	ConfigPath           string
+	Backend              func() string
+	DSHPermissionOptions func() []domain.SettingOption
+	Mutex                *sync.RWMutex
+	Scopes               WorkspaceViewScopes
 }
 
 func (r WorkspaceViewRepository) WorkspaceViewSource(frontend identity.FrontendID, key string) workspaceapp.ViewSource {
@@ -42,9 +43,13 @@ func (r WorkspaceViewRepository) WorkspaceViewSource(frontend identity.FrontendI
 	if r.Backend != nil {
 		result.Backend = r.Backend()
 	}
+	if r.DSHPermissionOptions != nil {
+		result.DSHPermissionOptions = r.DSHPermissionOptions()
+	}
 	if r.Config != nil {
 		result.ClaudePermissionMode = r.Config.Claude.PermissionMode
 		result.ClaudeBypassEnabled = r.Config.Claude.DangerouslySkipPermissions
+		result.DSHPermissionMode = r.Config.DSH.PermissionMode
 	}
 	if r.Config != nil {
 		result.Workspaces = append([]domain.Workspace(nil), r.Config.Workspaces...)

@@ -51,27 +51,27 @@
 
 ## 核心能力矩阵
 
-| 能力 | Codex backend | Claude backend | 说明 |
-| --- | --- | --- | --- |
-| `/menu`、`/help` | 本地处理 | 本地处理 | 两端都走同一套注册表，但会按 backend 过滤显示项。 |
-| 根菜单分组过滤 | 支持 | 支持 | `menu_specs.go` 基于当前 backend 过滤按钮；不再是“全量静态暴露”。 |
-| `/backend` | 本地处理 | 本地处理 | frontend 级 backend 选择与切换。 |
-| `/quiet`、`/debug`、`/download`、`/upgrade`、`/codex`、`/claude`、`/status` | 本地处理 | 本地处理 | 这些都是 Feidex 本地产品能力。 |
-| `/interrupt`、`/stop` | 本地入口，backend 特化 | 本地入口，backend 特化 | Codex 走 `turn/interrupt`；Claude 走 Claude runtime interrupt。 |
-| `/history` | 本地入口，backend 特化 | 本地入口，backend 特化 | Codex 读 `thread/read`；Claude 读本地 session transcript。 |
-| `/usage` | 本地入口，backend 特化 | 本地入口，backend 特化 | 两端都可用，但来源不同。 |
-| `/model`、`/effort` | 本地入口，backend 特化 | 本地入口，backend 特化 | Codex 配 `config.Codex`；Claude 配 `config.Claude` 并立即重置当前 frontend 的 Claude 会话。 |
-| `/plan` | 本地处理 | 非本地 | Codex thread 的 `plan` collaboration mode。 |
-| `/goal` | 本地处理 | 非本地 | Codex persisted thread goal 管理和 active goal continuation 锚点。 |
-| `/compact` | 本地处理 | 本地入口，Claude passthrough | Codex 走 `thread/compact/start`；Claude 会把原始 `/compact` 文本提交给 Claude backend。 |
-| `/review` | 本地处理 | 非本地 | Claude 不再把它当本地命令；手动输入时会原样提交给 Claude。 |
-| `/skills` | 本地处理 | 非本地 | Claude 侧没有本地 skills 发现/选择 UI。 |
-| `/fast` | 本地处理 | 非本地 | `fast` 当前仍是 Codex thread service tier 语义。 |
-| `/thread ...` | 本地处理 | 非本地 | Claude 已用 `/session ...` 替代，不再本地接管 `/thread`。 |
-| `/threads` | 本地处理 | 非本地 | Claude 帮助和菜单不再展示 `/threads`。 |
-| `/session ...` | 非本地 | 本地处理 | Claude 本地会话管理入口。 |
-| `/workspace sandbox`、`/workspace policy` | 本地处理 | 非本地 | Claude 工作区默认配置改为 `permissions`。 |
-| `/workspace permissions` | 非本地 | 本地处理 | Claude 工作区默认权限模式入口。 |
+| 能力 | Codex backend | Claude backend | DSH backend (`dsh web` bridge) | 说明 |
+| --- | --- | --- | --- | --- |
+| `/menu`、`/help` | 本地处理 | 本地处理 | 本地处理 | 三端走同一套注册表，并按 backend 过滤显示项。 |
+| 根菜单分组过滤 | 支持 | 支持 | 支持 | `menu_specs.go` 基于当前 backend 过滤按钮。 |
+| `/backend` | 本地处理 | 本地处理 | 本地处理 | frontend 级 backend 选择与切换，保留各 backend 独立 lineage。 |
+| `/quiet`、`/debug`、`/download`、`/upgrade`、`/status` | 本地处理 | 本地处理 | 本地处理 | Feidex 本地产品能力；DSH 侧另有 `/dsh`（连接状态/探测/重连）。 |
+| `/interrupt`、`/stop` | 本地入口，backend 特化 | 本地入口，backend 特化 | 本地入口，backend 特化 | Codex 走 `turn/interrupt`；Claude 走 Claude runtime；DSH 走 `session/cancel`。 |
+| `/history` | 本地入口，backend 特化 | 本地入口，backend 特化 | 本地入口，backend 特化 | Codex 读 `thread/read`；Claude 读本地 JSONL；DSH 读 `session/read`（与 Web 共享）。 |
+| `/usage` | 本地入口，backend 特化 | 本地入口，backend 特化 | 本地入口，backend 特化 | 三端均可用；DSH 来源于 session projections token usage / context pressure。 |
+| `/model`、`/effort` | 本地入口，backend 特化 | 本地入口，backend 特化 | 本地入口，backend 特化 | DSH 聚焦主模型（`provider::model`）与推理强度，不提供辅助模型子页面。 |
+| `/plan` | 本地处理 | 非本地 | 本地处理 | Codex 走 `plan` collaboration mode；DSH 走原生 `plan/get` / `plan/set`。 |
+| `/goal` | 本地处理 | 非本地 | 本地处理 | Codex 走本地 goal 管理；DSH 走原生 `goal/*` 服务并自动同步续跑轮次到飞书。 |
+| `/compact` | 本地处理 | 本地入口，Claude passthrough | 本地处理 | Codex 走 `thread/compact/start`；DSH 走原生 `compact/start`。 |
+| `/review` | 本地处理 | 非本地 | 非本地 | DSH 无对应 git diff code review 原语，已隐藏。 |
+| `/skills` | 本地处理 | 非本地 | 本地处理 | DSH 通过 bridge `skills/list` 发现与选择技能。 |
+| `/fast` | 本地处理 | 非本地 | 非本地 | `fast` 为 Codex service tier 语义；DSH 已隐藏。 |
+| `/thread ...`、`/threads` | 本地处理 | 非本地 | 非本地 | Claude 与 DSH 均使用 `/session ...`。 |
+| `/session ...` | 非本地 | 本地处理 | 本地处理 | DSH 管理与 `dsh web` 共享的持久化会话及权限预设。 |
+| `/workspace sandbox`、`/workspace policy`、`/workspace multiagent` | 本地处理 | 非本地 | 非本地 | Claude 与 DSH 工作区默认配置均为 `permissions`。 |
+| `/workspace permissions` | 非本地 | 本地处理 | 本地处理 | DSH 绑定 DSH `permissionPresets`（如 `workspace-write` / `danger-full-access` / `auto`）。 |
+| `/dsh` | 非本地 | 非本地 | 本地处理 | 查看 DSH Web Bridge socket 状态、执行 `/dsh check` 探测和 `/dsh reconnect` 重连。 |
 
 ## 会话 / 线程能力
 

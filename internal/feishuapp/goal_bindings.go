@@ -8,9 +8,12 @@ import (
 	"feidex/internal/adapter/feishu/planmode"
 	"feidex/internal/application"
 	"feidex/internal/application/announcement"
+	"feidex/internal/application/backendops"
 	goalapp "feidex/internal/application/goal"
+	domainbackend "feidex/internal/domain/backend"
 	"feidex/internal/domain/conversation"
 	"feidex/internal/domain/identity"
+	"feidex/internal/dshrpc"
 	"feidex/internal/feishu"
 	frontendruntime "feidex/internal/runtime"
 	"fmt"
@@ -70,6 +73,99 @@ func RequireCodexGoalGateway(client CodexClient) (goalapp.Gateway, error) {
 		return nil, fmt.Errorf("codex client not initialized")
 	}
 	return codexadapter.Gateway{Client: client}, nil
+}
+
+func RequireGoalGateway(backend string, codex CodexClient, dsh DSHCore) (goalapp.Gateway, error) {
+	if domainbackend.NormalizeBackend(backend) == domainbackend.BackendDSH {
+		if dsh == nil {
+			return nil, fmt.Errorf("DSH runtime not initialized")
+		}
+		return dshGoalGateway{core: dsh}, nil
+	}
+	return RequireCodexGoalGateway(codex)
+}
+
+type dshGoalGateway struct{ core DSHCore }
+
+func (g dshGoalGateway) GetGoal(ctx context.Context, threadID string) (backendops.GoalLookup, error) {
+	rec, err := g.core.GoalGet(ctx, threadID)
+	if err != nil {
+		return backendops.GoalLookup{}, err
+	}
+	if rec == nil {
+		return backendops.GoalLookup{}, nil
+	}
+	converted := dshGoalViewToThreadGoal(threadID, *rec)
+	return backendops.GoalLookup{Goal: &converted}, nil
+}
+
+func (g dshGoalGateway) SetGoal(ctx context.Context, update backendops.GoalUpdate) (backendops.GoalResult, error) {
+	existing, _ := g.core.GoalGet(ctx, update.ThreadID)
+	objective := ""
+	if update.Objective != nil {
+		objective = strings.TrimSpace(*update.Objective)
+	}
+	var status conversation.ThreadGoalStatus
+	if update.Status != nil {
+		status = *update.Status
+	}
+
+	var (
+		rec *dshrpc.GoalView
+		err error
+	)
+	switch {
+	case existing == nil && objective != "":
+		rec, err = g.core.GoalCreate(ctx, update.ThreadID, objective, false)
+	case existing != nil && objective != "" && objective != strings.TrimSpace(existing.Objective):
+		rec, err = g.core.GoalEdit(ctx, update.ThreadID, objective)
+	case existing != nil && status == conversation.ThreadGoalStatusPaused:
+		rec, err = g.core.GoalPause(ctx, update.ThreadID)
+	case existing != nil && status == conversation.ThreadGoalStatusActive:
+		rec, err = g.core.GoalResume(ctx, update.ThreadID)
+	case existing != nil:
+		rec = existing
+	default:
+		return backendops.GoalResult{}, fmt.Errorf("goal objective is required")
+	}
+	if err != nil {
+		return backendops.GoalResult{}, err
+	}
+	if rec == nil {
+		return backendops.GoalResult{}, fmt.Errorf("DSH goal response missing goal")
+	}
+	return backendops.GoalResult{Goal: dshGoalViewToThreadGoal(update.ThreadID, *rec)}, nil
+}
+
+func (g dshGoalGateway) ClearGoal(ctx context.Context, threadID string) (backendops.GoalCleared, error) {
+	cleared, err := g.core.GoalClear(ctx, threadID)
+	if err != nil {
+		return backendops.GoalCleared{}, err
+	}
+	return backendops.GoalCleared{Cleared: cleared}, nil
+}
+
+func dshGoalViewToThreadGoal(threadID string, rec dshrpc.GoalView) conversation.ThreadGoal {
+	status := conversation.ThreadGoalStatusActive
+	switch strings.ToLower(strings.TrimSpace(rec.Phase)) {
+	case "active", "running":
+		status = conversation.ThreadGoalStatusActive
+	case "paused":
+		status = conversation.ThreadGoalStatusPaused
+	case "complete", "completed", "done":
+		status = conversation.ThreadGoalStatusComplete
+	case "blocked":
+		status = conversation.ThreadGoalStatusBlocked
+	case "usagelimited", "usage_limited", "usage-limited":
+		status = conversation.ThreadGoalStatusUsageLimited
+	}
+	return conversation.ThreadGoal{
+		ThreadID:  strings.TrimSpace(threadID),
+		Objective: strings.TrimSpace(rec.Objective),
+		Status:    status,
+		CreatedAt: rec.CreatedAt,
+		UpdatedAt: rec.UpdatedAt,
+	}
 }
 
 func GoalCommandSessionKey(frontendID string, msg *feishu.InboundMessage) string {

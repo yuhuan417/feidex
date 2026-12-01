@@ -5,6 +5,7 @@ import "strings"
 const (
 	BackendCodex  = "codex"
 	BackendClaude = "claude"
+	BackendDSH    = "dsh"
 )
 
 type SessionInflightMode string
@@ -23,6 +24,8 @@ func NormalizeBackend(value string) string {
 		return BackendClaude
 	case BackendCodex:
 		return BackendCodex
+	case BackendDSH:
+		return BackendDSH
 	default:
 		return ""
 	}

@@ -13,11 +13,16 @@ import (
 )
 
 type WorkspaceSettingsRepository struct {
-	Source Source
-	Scope  *appstate.Store
+	Source  Source
+	Scope   *appstate.Store
+	Backend func() string
 }
 
 func (r WorkspaceSettingsRepository) UpdateSettings(key, id string, mutate func(*workspaceapp.SettingsRevision) error) error {
+	backend := ""
+	if r.Backend != nil {
+		backend = strings.TrimSpace(r.Backend())
+	}
 	r.Source.ConfigMu().Lock()
 	defer r.Source.ConfigMu().Unlock()
 	next := fileconfig.Clone(r.Source.Config())
@@ -38,7 +43,7 @@ func (r WorkspaceSettingsRepository) UpdateSettings(key, id string, mutate func(
 	if frontend != r.Scope.FrontendID() {
 		return fmt.Errorf("session frontend does not match scope")
 	}
-	revision := workspaceapp.SettingsRevision{Workspace: fileconfig.FindWorkspace(next, id), Session: expected.Sessions[key], Profile: profile, AllowBypass: next.Claude.DangerouslySkipPermissions}
+	revision := workspaceapp.SettingsRevision{Backend: backend, Workspace: fileconfig.FindWorkspace(next, id), Session: expected.Sessions[key], Profile: profile, AllowBypass: next.Claude.DangerouslySkipPermissions}
 	if err := mutate(&revision); err != nil {
 		return err
 	}

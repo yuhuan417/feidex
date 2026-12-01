@@ -70,6 +70,7 @@ type Dependencies struct {
 	StartSubmissionReview              func(ctx context.Context, threadID string, sub *domainsubmission.Submission) (string, error)
 	ClaudeClient                       func() QueueClaudeClient
 	ClaudePrompt                       func(*domainsubmission.Submission) string
+	DSHClient                          func() QueueDSHClient
 	AgentBinding                       func(chatType, chatID string) *routing.AgentBinding
 	AgentBindingByID                   func(id string) *routing.AgentBinding
 	ModelSettings                      ModelSettings
@@ -200,6 +201,13 @@ type QueueClaudeClient interface {
 	EnsureSession(ctx context.Context, sessionKey string, ws *workspace.Workspace, resumeThreadID, model string) (string, error)
 	StartTurn(ctx context.Context, sessionKey, threadID, turnID, prompt string) error
 	StartSteerTurn(ctx context.Context, sessionKey, threadID, turnID, prompt, steerSubmissionID string) error
+}
+
+// QueueDSHClient is the narrow DSH runtime interface required by SubmissionQueueService.
+type QueueDSHClient interface {
+	EnsureSession(ctx context.Context, sessionKey string, ws *workspace.Workspace, resumeSessionID, model string) (string, error)
+	StartTurn(ctx context.Context, sessionKey, submissionID, sessionID, prompt string, imagePaths []string) error
+	StartSteerTurn(ctx context.Context, sessionKey, submissionID, sessionID, expectedTurnID, prompt string, imagePaths []string) error
 }
 
 // QueueInflightMode represents the inflight mode for session submissions.
@@ -604,8 +612,13 @@ func (s SubmissionQueueService) StartNextSubmissionWithFailureNotice(sessionKey 
 			"cwd", ws.Cwd,
 			"thread_id", sess.ActiveThreadID,
 		)
-		if a.Backend != nil && a.Backend() == "claude" {
-			return s.StartNextClaudeSubmissionWithFailureNotice(sessionKey, sess, sub, ws, notifyFailure)
+		if a.Backend != nil {
+			switch a.Backend() {
+			case "claude":
+				return s.StartNextClaudeSubmissionWithFailureNotice(sessionKey, sess, sub, ws, notifyFailure)
+			case "dsh":
+				return s.StartNextDSHSubmissionWithFailureNotice(sessionKey, sess, sub, ws, notifyFailure)
+			}
 		}
 		return s.StartNextCodexSubmissionWithFailureNotice(sessionKey, sess, sub, ws, notifyFailure)
 	}
@@ -1085,8 +1098,13 @@ func (d Dependencies) context() context.Context {
 type ConversationStarted struct{ ID, Name, Preview string }
 
 func (s SubmissionQueueService) StartQueuedSubmission(key string, sess *conversation.Session, sub *domainsubmission.Submission, ws *workspace.Workspace, notify bool) error {
-	if s.Deps.Backend != nil && s.Deps.Backend() == "claude" {
-		return s.StartNextClaudeSubmissionWithFailureNotice(key, sess, sub, ws, notify)
+	if s.Deps.Backend != nil {
+		switch s.Deps.Backend() {
+		case "claude":
+			return s.StartNextClaudeSubmissionWithFailureNotice(key, sess, sub, ws, notify)
+		case "dsh":
+			return s.StartNextDSHSubmissionWithFailureNotice(key, sess, sub, ws, notify)
+		}
 	}
 	return s.StartNextCodexSubmissionWithFailureNotice(key, sess, sub, ws, notify)
 }

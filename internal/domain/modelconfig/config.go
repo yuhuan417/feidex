@@ -7,6 +7,7 @@ import "strings"
 const (
 	BackendCodex  = "codex"
 	BackendClaude = "claude"
+	BackendDSH    = "dsh"
 )
 
 // Snapshot is the model configuration captured at a safe turn boundary.
@@ -63,6 +64,7 @@ type ScopeValues struct {
 type ProfileValues struct {
 	Model            string
 	ClaudeModel      string
+	DSHModel         string
 	Effort           string
 	PlanModel        string
 	PlanEffort       string
@@ -87,6 +89,8 @@ type GlobalValues struct {
 	ClaudeEffort     string
 	ClaudeSmallModel string
 	ClaudeSubagent   string
+	DSHModel         string
+	DSHEffort        string
 	SmallModel       string
 }
 
@@ -130,6 +134,20 @@ func ResolveTraced(backend string, sources Sources) (Snapshot, Origins) {
 	backend = strings.TrimSpace(backend)
 	origins := Origins{}
 	result := Snapshot{Valid: true, Backend: backend}
+	if backend == BackendDSH {
+		result.Model, origins.Model = firstTiered(
+			tiered{OriginSession, sources.Session.Model},
+			tiered{OriginBinding, sources.Binding.Model},
+			tiered{OriginProfile, sources.Profile.DSHModel},
+			tiered{OriginGlobal, sources.Global.DSHModel},
+		)
+		result.Effort, origins.Effort = firstTiered(
+			tiered{OriginBinding, sources.Binding.Effort},
+			tiered{OriginProfile, sources.Profile.Effort},
+			tiered{OriginGlobal, sources.Global.DSHEffort},
+		)
+		return result, origins
+	}
 	if backend == BackendClaude {
 		result.Model, origins.Model = firstTiered(
 			tiered{OriginSession, sources.Session.Model},

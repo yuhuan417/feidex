@@ -13,6 +13,7 @@ type BackendContext struct {
 	Cfg        *config.Config
 	Codex      CodexClient
 	Claude     ClaudeCore
+	DSH        DSHCore
 
 	BeginStartupRecoveryScope      func() func()
 	ReconcileCompletedTurn         func(string, *conversation.Session) *conversation.Session
@@ -21,6 +22,7 @@ type BackendContext struct {
 	BuildCodexClient               func() CodexClient
 	ConfigureCodexClient           func(CodexClient)
 	NewClaudeCore                  func() ClaudeCore
+	NewDSHCore                     func() DSHCore
 	StartCodex                     func(context.Context, CodexClient) error
 	CodexMaintenanceActive         func() bool
 	ClaudeMaintenanceActive        func() bool
@@ -34,11 +36,15 @@ type BackendHandle struct {
 	Backend string
 	Codex   CodexClient
 	Claude  ClaudeCore
+	DSH     DSHCore
 }
 
 func (h *BackendHandle) Close() error {
 	if h == nil {
 		return nil
+	}
+	if h.DSH != nil {
+		_ = h.DSH.Close()
 	}
 	if h.Claude != nil {
 		_ = h.Claude.Close()
@@ -80,6 +86,8 @@ func BackendForKind(kind string) BackendFacade {
 		return codexRuntimeFacade{}
 	case domainbackend.BackendClaude:
 		return claudeRuntimeFacade{}
+	case domainbackend.BackendDSH:
+		return dshRuntimeFacade{}
 	default:
 		return nil
 	}
@@ -89,6 +97,7 @@ func Backends() []BackendFacade {
 	return []BackendFacade{
 		codexRuntimeFacade{},
 		claudeRuntimeFacade{},
+		dshRuntimeFacade{},
 	}
 }
 

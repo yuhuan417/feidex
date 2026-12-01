@@ -177,6 +177,9 @@ type ModelConfigService struct {
 	// Codex client callback.
 	RequireCodexClient func() (CodexClient, error)
 
+	// DSH catalog callback.
+	FetchDSHModelList func(ctx context.Context) (catalog.ModelListResult, error)
+
 	// Session helper callbacks.
 	MakeSessionKey           func(msg *feishu.InboundMessage) string
 	NormalizeSessionKey      func(sessionKey string) string
@@ -1449,8 +1452,13 @@ func (s ModelConfigService) configSnapshot() *config.Config {
 }
 
 func (s ModelConfigService) CommandModel(msg *feishu.InboundMessage, args []string) error {
-	if s.Backend != nil && s.Backend() == "claude" {
-		return s.CommandClaudeModel(msg, args)
+	if s.Backend != nil {
+		switch s.Backend() {
+		case "claude":
+			return s.CommandClaudeModel(msg, args)
+		case "dsh":
+			return s.CommandDSHModel(msg, args)
+		}
 	}
 	return s.CommandCodexModel(msg, args)
 }

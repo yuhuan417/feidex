@@ -57,6 +57,7 @@ type Dependencies struct {
 	SendLocalTurnFollowupCardFn  func(context.Context, string, map[string]any, bool, *domainsubmission.Submission, string) (string, error)
 	StartNextSubmissionFn        func(string) error
 	StartWorkspaceThreadFn       func(string, *conversation.Session, *config.Workspace) (*conversation.ThreadBinding, error)
+	ConfigureDSHPlanModeFn       func(ctx context.Context, sessionKey, option string) (bool, error)
 }
 
 type Outbound interface {
@@ -206,6 +207,20 @@ func CommandPlan(a Dependencies, msg *feishu.InboundMessage, args []string) erro
 	option := ""
 	if len(args) > 0 {
 		option = args[0]
+	}
+	if domainbackend.NormalizeBackend(a.Backend()) == domainbackend.BackendDSH {
+		if a.ConfigureDSHPlanModeFn == nil {
+			return fmt.Errorf("DSH plan mode unavailable")
+		}
+		enabled, err := a.ConfigureDSHPlanModeFn(a.Context(), sessionKey, option)
+		if err != nil {
+			return err
+		}
+		text := "当前会话已关闭 DSH `plan` mode。"
+		if enabled {
+			text = "当前会话已开启 DSH `plan` mode。"
+		}
+		return a.OutboundCapability().ReplyText(a.Context(), msg.MessageID, text, a.ReplyInThreadEnabled(msg.ChatType))
 	}
 	result, err := a.UseCase.Configure(sessionKey, option)
 	if err != nil {

@@ -27,6 +27,7 @@ type BackendKey = backend.Key
 const (
 	BackendKeyCodex  = backend.KeyCodex
 	BackendKeyClaude = backend.KeyClaude
+	BackendKeyDSH    = backend.KeyDSH
 )
 
 // BackendUpgradeSnapshot captures the state of a backend upgrade operation.

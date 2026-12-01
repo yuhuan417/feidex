@@ -5,7 +5,7 @@ level = "info"
 
 # ── Default feishu frontend (used when no [[frontend]] sections exist) ──
 # The "backend" field selects which coding agent this frontend talks to.
-# Valid values: "codex" | "claude"
+# Valid values: "codex" | "claude" | "dsh"
 # Leave unset to get an interactive backend-chooser card on first message.
 [feishu]
 # backend = ""
@@ -78,6 +78,22 @@ permission_mode = "bypassPermissions"
 permission_prompt_tool_stdio = true
 # disable_plugins = true
 # system_prompt = "..."
+
+# ── DeepSeek Harness (DSH Web bridge) backend settings ──
+# Install the bridge plugin into DSH's web profile and start `npx @deepseek-ai/dsh@latest web`:
+#   npx @deepseek-ai/dsh@latest plugin --profile web add /path/to/feidex/plugins/dsh-feidex-bridge
+[dsh]
+# Unix domain socket exposed by the dsh-feidex-bridge plugin.
+# Defaults to ~/.dsh/feidex-bridge.sock (or $DSH_FEIDEX_BRIDGE_SOCKET).
+# socket_path = "~/.dsh/feidex-bridge.sock"
+# Default model in "provider::model" format (or leave empty to follow DSH default).
+# model = "llm-pi-ai::opencode-go/deepseek-v4-pro"
+# reasoning_effort = "medium"
+# model_options = []
+# Default DSH permission preset (e.g. "workspace-write", "danger-full-access", "auto").
+# permission_mode = "workspace-write"
+# Optional DSH agent preset name.
+# agent_preset = ""
 
 [daemon]
 service_name = "feidex"

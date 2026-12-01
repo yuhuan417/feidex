@@ -1,0 +1,178 @@
+package dshruntime
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"net"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"feidex/internal/adapter/feishu/turnitem"
+	"feidex/internal/config"
+	domainsubmission "feidex/internal/domain/submission"
+	"feidex/internal/dshrpc"
+)
+
+type recordingTurnStream struct {
+	mu      sync.Mutex
+	started []turnitem.ProtocolItem
+	done    []turnitem.ProtocolItem
+	errors  []string
+}
+
+func (r *recordingTurnStream) NoteTurnItemStarted(_, _ string, item turnitem.ProtocolItem) {
+	r.mu.Lock()
+	r.started = append(r.started, item)
+	r.mu.Unlock()
+}
+
+func (r *recordingTurnStream) RecordTurnError(_, _, msg string) {
+	r.mu.Lock()
+	r.errors = append(r.errors, msg)
+	r.mu.Unlock()
+}
+
+func (r *recordingTurnStream) CompleteTurnItem(_ context.Context, _, _ string, item turnitem.ProtocolItem) {
+	r.mu.Lock()
+	r.done = append(r.done, item)
+	r.mu.Unlock()
+}
+
+func TestDSHServiceTurnLifecycleAndWebSync(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "bridge.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer ln.Close()
+
+	var serverConn net.Conn
+	var connMu sync.Mutex
+	sendNotif := func(method string, params any) {
+		connMu.Lock()
+		c := serverConn
+		connMu.Unlock()
+		if c == nil {
+			return
+		}
+		raw, _ := json.Marshal(map[string]any{
+			"jsonrpc": "2.0",
+			"method":  method,
+			"params":  params,
+		})
+		_, _ = c.Write(append(raw, '\n'))
+	}
+
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		connMu.Lock()
+		serverConn = conn
+		connMu.Unlock()
+		defer conn.Close()
+		scanner := bufio.NewScanner(conn)
+		for scanner.Scan() {
+			var req struct {
+				ID     int64           `json:"id"`
+				Method string          `json:"method"`
+				Params json.RawMessage `json:"params"`
+			}
+			if err := json.Unmarshal(scanner.Bytes(), &req); err != nil {
+				continue
+			}
+			reply := func(res any) {
+				b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": res})
+				_, _ = conn.Write(append(b, '\n'))
+			}
+			switch req.Method {
+			case "bridge/initialize":
+				reply(map[string]any{"protocolVersion": 1, "bridgeVersion": "0.1.0", "capabilities": map[string]bool{"steer": true}})
+			case "session/create":
+				reply(map[string]any{"sessionId": "s-web-1", "cursor": -1})
+			case "session/subscribe":
+				reply(map[string]any{"subscribed": true, "sessionId": "s-web-1", "cursor": -1})
+			case "session/prompt":
+				reply(map[string]any{"accepted": true, "sessionId": "s-web-1", "requestId": "feidex-sub-1"})
+			case "session/status":
+				reply(map[string]any{"sessionId": "s-web-1", "active": true, "running": false, "cursor": 4})
+			}
+		}
+	}()
+
+	stream := &recordingTurnStream{}
+	finishedCh := make(chan string, 4)
+	adoptedCh := make(chan string, 4)
+
+	svc := NewService(Deps{
+		Cfg:        config.DSHConfig{SocketPath: sock},
+		TurnStream: stream,
+		Lifecycle: LifecycleDeps{
+			AdoptExternalTurn: func(_, _, _, sourceKind, preview string) *domainsubmission.Submission {
+				adoptedCh <- sourceKind + ":" + preview
+				return &domainsubmission.Submission{ID: "ext-1"}
+			},
+			FinishTurn: func(_, _, status string) {
+				finishedCh <- status
+			},
+		},
+	})
+	defer svc.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	sid, err := svc.EnsureSession(ctx, "feishu:chat-1", &config.Workspace{ID: "default", Cwd: "/tmp"}, "", "")
+	if err != nil {
+		t.Fatalf("EnsureSession: %v", err)
+	}
+	if sid != "s-web-1" {
+		t.Fatalf("unexpected session id %q", sid)
+	}
+
+	// Simulate a turn initiated from DSH Web on the shared session!
+	sendNotif("session/event", dshrpc.SessionEventWire{
+		SessionID: "s-web-1", Seq: 0, Time: 1, Type: "turn/start",
+		Data: json.RawMessage(`{"turn":1}`),
+	})
+	sendNotif("session/event", dshrpc.SessionEventWire{
+		SessionID: "s-web-1", Seq: 1, Time: 2, Type: "user/message",
+		Data: json.RawMessage(`{"id":"u1","content":[{"type":"text","text":"from web"}],"source":{"kind":"user"}}`),
+	})
+	sendNotif("session/event", dshrpc.SessionEventWire{
+		SessionID: "s-web-1", Seq: 2, Time: 3, Type: "assistant/message",
+		Data: json.RawMessage(`{"turn":1,"step":1,"message":{"id":"a1","content":[{"type":"text","text":"answer from dsh"}]}}`),
+	})
+	sendNotif("session/event", dshrpc.SessionEventWire{
+		SessionID: "s-web-1", Seq: 3, Time: 4, Type: "turn/end",
+		Data: json.RawMessage(`{"turn":1,"reason":{"kind":"completed"}}`),
+	})
+
+	select {
+	case adopted := <-adoptedCh:
+		if adopted != "web:from web" {
+			t.Fatalf("unexpected adopted turn %q", adopted)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for external web turn adoption")
+	}
+
+	select {
+	case status := <-finishedCh:
+		if status != "completed" {
+			t.Fatalf("unexpected finish status %q", status)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for turn finish")
+	}
+
+	stream.mu.Lock()
+	defer stream.mu.Unlock()
+	if len(stream.done) != 1 || stream.done[0].Raw["phase"] != "final_answer" || stream.done[0].Raw["text"] != "answer from dsh" {
+		t.Fatalf("unexpected completed items: %+v", stream.done)
+	}
+}

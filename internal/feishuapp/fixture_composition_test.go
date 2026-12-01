@@ -3,6 +3,7 @@ package feishuapp
 import (
 	"context"
 	codexadapter "feidex/internal/adapter/backend/codex"
+	dshadapter "feidex/internal/adapter/backend/dsh"
 	configadapter "feidex/internal/adapter/config"
 	"feidex/internal/adapter/feishu/approval"
 	appbackend "feidex/internal/adapter/feishu/backend"
@@ -57,6 +58,7 @@ import (
 	"feidex/internal/runtime"
 	clauderuntime "feidex/internal/runtime/claude"
 	codexruntime "feidex/internal/runtime/codex"
+	dshruntime "feidex/internal/runtime/dsh"
 	"feidex/internal/runtime/maintenance"
 	"feidex/internal/runtime/turnbinding"
 	upgradeunits "feidex/internal/runtime/upgrade"
@@ -122,7 +124,9 @@ func prepareTestApp(a *Frontend) *Frontend {
 		return a.runtimeOwner.Lifecycle.Run(fn, a.asyncRunner)
 	}), Effects: newEffectRunner(a.runtimeOwner)}}
 	a.bindings.WorkspaceSelection = workspaceapp.SelectionService{Frontend: identity.FrontendID(a.FrontendID()), Repository: scoped.WorkspaceSelections{Store: a.State()}, DefaultWorkspaceID: DefaultWorkspaceID(a.Config(), a.ConfigMu())}
-	a.bindings.GoalManagement = &goal.Management{Tracker: a.bindings.Goals, Context: a.Context, Gateway: func() (goal.Gateway, error) { return RequireCodexGoalGateway(runtimeViewOf(a.runtimeOwner).getCodex()) }}
+	a.bindings.GoalManagement = &goal.Management{Tracker: a.bindings.Goals, Context: a.Context, Gateway: func() (goal.Gateway, error) {
+		return RequireGoalGateway(a.configView().configuredBackend(), runtimeViewOf(a.runtimeOwner).getCodex(), runtimeViewOf(a.runtimeOwner).currentDSHCore())
+	}}
 	a.bindings.SubmissionLookup = submission.SubmissionLookupService{State: a.State(), Runtime: a.runtimeOwner.TurnBindings}
 	a.bindings.SubmissionStatus = submission.StatusService{Lookup: a.bindings.SubmissionLookup, Repository: a.State()}
 	a.bindings.InteractionLifecycle = interaction.LifecycleService{Repository: a.State(), Frontend: a.FrontendID(), Presentation: InteractionExpiryPresentation(a.Feishu(), a.State(), identity.FrontendID(a.FrontendID()), *a.runtimeOwner.EffectRunner)}
@@ -130,6 +134,18 @@ func prepareTestApp(a *Frontend) *Frontend {
 	a.bindings.ClaudeFactory = func(cfg config.ClaudeConfig) ClaudeCore {
 		return clauderuntime.NewService(testClaudeRuntimePorts(a, cfg))
 	}
+	dshRuntimeInputs := &DSHRuntimePortInputs{}
+	a.bindings.DSHFactory = func(cfg config.DSHConfig) DSHCore {
+		inputs := *dshRuntimeInputs
+		inputs.Config = cfg
+		return dshruntime.NewService(DSHRuntimePorts(inputs))
+	}
+	a.bindings.DSHStatus = BuildDSHStatus(DSHStatusInputs{
+		Config: a.Config(), RuntimeOwner: a.runtimeOwner, Context: a.Context,
+		FrontendID: a.FrontendID(), EffectRunner: *a.runtimeOwner.EffectRunner,
+		AsyncRunner: a.asyncRunner, MakeSessionKey: SessionKeyBuilder(a.FrontendID()),
+		ReplyInThread: false,
+	})
 	routingConfiguration := routing.ConfigurationService{Repository: a.State(), Frontend: identity.FrontendID(a.FrontendID())}
 	a.bindings.RoutingConfiguration = compositionkit.RoutingConfiguration{ConfigurationService: routingConfiguration, Runner: newEffectRunner(a.runtimeOwner), Context: a.Context()}
 	a.bindings.ScopedRoutingConfiguration = compositionkit.ScopedRoutingConfiguration{Service: routing.ScopedConfigurationService{ConfigurationService: routingConfiguration, BackendSource: func() string { return a.configView().configuredBackend() }}, Runner: newEffectRunner(a.runtimeOwner), Context: a.Context()}
@@ -163,7 +179,7 @@ func prepareTestApp(a *Frontend) *Frontend {
 	filesystem, git := WorkspaceCreationPorts(a.cfgPath)
 	workspaceLifecycle := &workspaceapp.Lifecycle{Frontend: identity.FrontendID(a.FrontendID()), Selection: a.bindings.WorkspaceSelection, Configuration: workspaceapp.ConfigurationService{Repository: configadapter.NewWorkspaceRepository(configSource)}, Repository: configadapter.WorkspaceLifecycleRepository{Source: configSource, Scope: a.State()}}
 	a.bindings.WorkspaceCreation = &workspaceapp.CreationService{Filesystem: filesystem, Git: git, Lifecycle: workspaceLifecycle}
-	a.bindings.WorkspaceSettings = workspaceapp.SettingsService{Frontend: a.FrontendID(), Repository: configadapter.WorkspaceSettingsRepository{Source: configSource, Scope: a.State()}}
+	a.bindings.WorkspaceSettings = workspaceapp.SettingsService{Frontend: a.FrontendID(), Repository: configadapter.WorkspaceSettingsRepository{Source: configSource, Scope: a.State(), Backend: func() string { return a.configView().configuredBackend() }}}
 	a.bindings.WorkspacePlanning = &workspaceapp.PlanningService{Repository: configadapter.NewWorkspaceRepository(configSource), PendingRequests: a.State().PendingRequests, ConfigPath: func() string { return a.cfgPath }, BotName: func() string { return currentBotDisplayName(feishuClient) }, FrontendID: a.FrontendID, Paths: runtimeworkspace.PlanningFilesystem{}, Git: runtimeworkspace.PlanningGit{}}
 	a.bindings.Forms = &interaction.FormService{Repository: a.State()}
 	a.bindings.WorkspaceWorkflow = &workspaceapp.Workflow{Forms: a.bindings.Forms, Planning: a.bindings.WorkspacePlanning, Creation: a.bindings.WorkspaceCreation}
@@ -271,6 +287,7 @@ func prepareTestApp(a *Frontend) *Frontend {
 		func() codexadapter.RPCClient { return runtimeViewOf(a.runtimeOwner).currentCodexClient() },
 		a.runtimeOwner.Lifecycle.Context, *a.runtimeOwner.EffectRunner,
 		SessionKeyBuilder(a.FrontendID()), func(string) bool { return false },
+		func() dshadapter.SessionReadClient { return runtimeViewOf(a.runtimeOwner).currentDSHCore() },
 	)
 	bindingScope := NewBindingScope(a.State(), a.configView().normalizeSessionKey, a.bindings.Primary, a.FrontendID())
 	commandRegistry := &CommandRegistry{}
@@ -314,8 +331,8 @@ func prepareTestApp(a *Frontend) *Frontend {
 	permissionMenuRenderer := ClaudePermissionMenuRenderer(a.Config(), permissionBackend, a.State().Session)
 	a.bindings.PermissionSettings = threadsettings.PermissionService{
 		Settings: a.bindings.ThreadSettings,
-		Source:   configadapter.ThreadPermissionRepository{Source: configSource, Scope: a.State()},
-		Runtime:  PermissionRuntime(permissionBackend, a.runtimeOwner.ClaudeCore),
+		Source:   configadapter.ThreadPermissionRepository{Source: configSource, Scope: a.State(), Backend: permissionBackend},
+		Runtime:  PermissionRuntime(permissionBackend, a.runtimeOwner.ClaudeCore, a.runtimeOwner.DSHCore),
 		Tasks:    PermissionTasks(&a.runtimeOwner.Lifecycle, a.runtimeOwner.SessionActors, a.asyncRunner),
 		Failure:  PermissionFailure(permissionMenuRenderer, a.FrontendID(), *a.runtimeOwner.EffectRunner),
 		Context:  a.Context,
@@ -511,6 +528,7 @@ func prepareTestApp(a *Frontend) *Frontend {
 		},
 		ConversationConfiguration: a.bindings.ConversationConfiguration,
 		ContinueClaude:            a.bindings.Continuation.ContinueClaudeSessionWithText,
+		ContinueDSH:               a.bindings.Continuation.ContinueDSHSessionWithText,
 	})}
 	workspaceCommandDependencies := BuildWorkspaceCommandDependencies(WorkspaceCommandInputs{
 		Runtime: a.BackendRuntimeDeps(), Store: a.store, WorkspaceSelection: a.bindings.WorkspaceSelection,
@@ -648,6 +666,7 @@ func prepareTestApp(a *Frontend) *Frontend {
 			ModelCommands: a.bindings.ModelCommands, ModelSettings: a.bindings.ModelSettings,
 			ScopedRoutingConfiguration: a.bindings.ScopedRoutingConfiguration, ServiceTier: a.bindings.ServiceTier,
 			Debug: a.bindings.Debug, BackendUpgrades: a.bindings.BackendUpgrades,
+			DSHStatus:           a.bindings.DSHStatus,
 			UpgradePresentation: a.bindings.UpgradePresentation, Upgrades: a.bindings.Upgrades,
 			State: a.State(), Config: a.Config(), ConfiguredBackend: configuredBackend,
 			MakeSessionKey: SessionKeyBuilder(a.FrontendID()), NormalizeSessionKey: a.configView().normalizeSessionKey,
@@ -680,7 +699,7 @@ func prepareTestApp(a *Frontend) *Frontend {
 			Upgrades: a.bindings.Upgrades, BackendUpgrades: a.bindings.BackendUpgrades,
 			BackendActions: a.bindings.BackendActions,
 		}, SystemCardActionInputs{
-			Debug: a.bindings.Debug, BackendUpgrades: a.bindings.BackendUpgrades,
+			Debug: a.bindings.Debug, BackendUpgrades: a.bindings.BackendUpgrades, DSHStatus: a.bindings.DSHStatus,
 			BackendActions: a.bindings.BackendActions, CompleteMenuCommand: a.bindings.MenuCommands.Complete,
 		}, MenuCoreCardActionInputs{
 			Backend: configuredBackend, State: a.State(), Renderer: a.Feishu(),
@@ -784,6 +803,23 @@ func prepareTestApp(a *Frontend) *Frontend {
 		a.runtimeOwner.MCP = runtime.NewResource(mcp)
 	}
 	*autoRetryRuntimeDeps = a.BackendRuntimeDeps()
+	*dshRuntimeInputs = DSHRuntimePortInputs{
+		Runtime:               a.BackendRuntimeDeps(),
+		Feishu:                a.Feishu(),
+		PendingCards:          pendingCards,
+		PendingReplies:        a.bindings.PendingReplies,
+		SubmissionLookup:      a.bindings.SubmissionLookup,
+		ModelSnapshots:        a.bindings.ModelSnapshots,
+		ModelAcknowledgements: a.bindings.ModelAcknowledgements,
+		ItemContext:           a.bindings.ItemContext,
+		TurnPresentation:      a.bindings.TurnPresentation,
+		Turns:                 a.bindings.Turns,
+		BackendFailure:        a.bindings.BackendFailure,
+		Usage:                 a.bindings.Usage,
+		ConversationQuery:     a.bindings.ConversationQuery,
+		Conversations:         a.bindings.Conversations,
+		AsyncRunner:           a.asyncRunner,
+	}
 	return a
 }
 

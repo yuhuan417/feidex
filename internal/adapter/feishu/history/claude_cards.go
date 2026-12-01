@@ -21,7 +21,11 @@ func renderClaudePage(sessionKey string, view historyapp.Page) map[string]any {
 		fmt.Sprintf("turn 数: `%d`", total),
 	}
 	if total == 0 {
-		bodyLines = append(bodyLines, "", "这个 Claude session 暂无可展示的 turn 记录。")
+		noun := "Claude"
+		if view.Backend == "dsh" {
+			noun = "DSH"
+		}
+		bodyLines = append(bodyLines, "", "这个 "+noun+" session 暂无可展示的 turn 记录。")
 	} else {
 		bodyLines = append(bodyLines, fmt.Sprintf("当前页: `%d-%d / %d`", start+1, end, total))
 		for _, turn := range turns {

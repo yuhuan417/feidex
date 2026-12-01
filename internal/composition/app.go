@@ -10,6 +10,7 @@ import (
 	"time"
 
 	codexadapter "feidex/internal/adapter/backend/codex"
+	dshadapter "feidex/internal/adapter/backend/dsh"
 	configadapter "feidex/internal/adapter/config"
 	"feidex/internal/adapter/feishu/approval"
 	appbackend "feidex/internal/adapter/feishu/backend"
@@ -64,6 +65,7 @@ import (
 	"feidex/internal/runtime"
 	clauderuntime "feidex/internal/runtime/claude"
 	codexruntime "feidex/internal/runtime/codex"
+	dshruntime "feidex/internal/runtime/dsh"
 	"feidex/internal/runtime/maintenance"
 	"feidex/internal/runtime/turnbinding"
 	upgradeunits "feidex/internal/runtime/upgrade"
@@ -111,7 +113,7 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 		Interactions: &interaction.Service{}, BackendEvents: &backendevents.Service{}, Plan: &planapp.Service{},
 	}
 	bindings.GoalManagement = &goal.Management{Tracker: bindings.Goals, Context: frontend.Context, Gateway: func() (goal.Gateway, error) {
-		return feishuapp.RequireCodexGoalGateway(scope.RuntimeOwner.CodexClient())
+		return feishuapp.RequireGoalGateway(configuredBackend(), scope.RuntimeOwner.CodexClient(), scope.RuntimeOwner.DSHCore())
 	}}
 	frontend.AttachBindings(bindings)
 	effectRunner := feishuapp.NewEffectRunner(feishuapp.EffectRunnerInputs{
@@ -135,6 +137,18 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 		inputs.Config = cfg
 		return clauderuntime.NewService(feishuapp.ClaudeRuntimePorts(inputs))
 	}
+	dshRuntimeInputs := &feishuapp.DSHRuntimePortInputs{}
+	bindings.DSHFactory = func(cfg config.DSHConfig) feishuapp.DSHCore {
+		inputs := *dshRuntimeInputs
+		inputs.Config = cfg
+		return dshruntime.NewService(feishuapp.DSHRuntimePorts(inputs))
+	}
+	bindings.DSHStatus = feishuapp.BuildDSHStatus(feishuapp.DSHStatusInputs{
+		Config: frontend.Config(), RuntimeOwner: scope.RuntimeOwner, Context: frontend.Context,
+		FrontendID: frontend.FrontendID(), EffectRunner: *scope.RuntimeOwner.EffectRunner,
+		AsyncRunner: asyncRunner, MakeSessionKey: feishuapp.SessionKeyBuilder(frontend.FrontendID()),
+		ReplyInThread: false,
+	})
 	routingConfiguration := routing.ConfigurationService{Repository: frontend.State(), Frontend: identity.FrontendID(frontend.FrontendID())}
 	bindings.RoutingConfiguration = compositionkit.RoutingConfiguration{ConfigurationService: routingConfiguration, Runner: effectRunner, Context: frontend.Context()}
 	bindings.ScopedRoutingConfiguration = compositionkit.ScopedRoutingConfiguration{Service: routing.ScopedConfigurationService{ConfigurationService: routingConfiguration, BackendSource: configuredBackend}, Runner: effectRunner, Context: frontend.Context()}
@@ -163,7 +177,7 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 	filesystem, git := feishuapp.WorkspaceCreationPorts(configPath)
 	workspaceLifecycle := &workspaceapp.Lifecycle{Frontend: identity.FrontendID(frontend.FrontendID()), Selection: bindings.WorkspaceSelection, Configuration: workspaceapp.ConfigurationService{Repository: configadapter.NewWorkspaceRepository(configSource)}, Repository: configadapter.WorkspaceLifecycleRepository{Source: configSource, Scope: frontend.State()}}
 	bindings.WorkspaceCreation = &workspaceapp.CreationService{Filesystem: filesystem, Git: git, Lifecycle: workspaceLifecycle}
-	bindings.WorkspaceSettings = workspaceapp.SettingsService{Frontend: frontend.FrontendID(), Repository: configadapter.WorkspaceSettingsRepository{Source: configSource, Scope: frontend.State()}}
+	bindings.WorkspaceSettings = workspaceapp.SettingsService{Frontend: frontend.FrontendID(), Repository: configadapter.WorkspaceSettingsRepository{Source: configSource, Scope: frontend.State(), Backend: configuredBackend}}
 	bindings.WorkspacePlanning = &workspaceapp.PlanningService{Repository: configadapter.NewWorkspaceRepository(configSource), PendingRequests: frontend.State().PendingRequests, ConfigPath: func() string { return configPath }, BotName: feishuClient.BotName, FrontendID: frontend.FrontendID, Paths: runtimeworkspace.PlanningFilesystem{}, Git: runtimeworkspace.PlanningGit{}}
 	bindings.Forms = &interaction.FormService{Repository: frontend.State()}
 	bindings.WorkspaceWorkflow = &workspaceapp.Workflow{Forms: bindings.Forms, Planning: bindings.WorkspacePlanning, Creation: bindings.WorkspaceCreation}
@@ -320,6 +334,7 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 		func() codexadapter.RPCClient { return scope.RuntimeOwner.CodexClient() },
 		scope.RuntimeOwner.Lifecycle.Context, *scope.RuntimeOwner.EffectRunner,
 		feishuapp.SessionKeyBuilder(frontend.FrontendID()), func(string) bool { return false },
+		func() dshadapter.SessionReadClient { return scope.RuntimeOwner.DSHCore() },
 	)
 	debugViewDependencies := buildDebugViewDependencies()
 	sharedArtifacts, downloadPresentation, downloadRunner := feishuapp.FileSharePorts(feishuClient, debugViewDependencies, &scope.RuntimeOwner.Lifecycle, scope.RuntimeOwner.SessionActors, asyncRunner)
@@ -336,8 +351,8 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 	permissionMenuRenderer := feishuapp.ClaudePermissionMenuRenderer(frontend.Config(), permissionBackend, frontend.State().Session)
 	bindings.PermissionSettings = threadsettings.PermissionService{
 		Settings: bindings.ThreadSettings,
-		Source:   configadapter.ThreadPermissionRepository{Source: configSource, Scope: frontend.State()},
-		Runtime:  feishuapp.PermissionRuntime(permissionBackend, scope.RuntimeOwner.ClaudeCore),
+		Source:   configadapter.ThreadPermissionRepository{Source: configSource, Scope: frontend.State(), Backend: permissionBackend},
+		Runtime:  feishuapp.PermissionRuntime(permissionBackend, scope.RuntimeOwner.ClaudeCore, scope.RuntimeOwner.DSHCore),
 		Tasks:    feishuapp.PermissionTasks(&scope.RuntimeOwner.Lifecycle, scope.RuntimeOwner.SessionActors, asyncRunner),
 		Failure:  feishuapp.PermissionFailure(permissionMenuRenderer, frontend.FrontendID(), *scope.RuntimeOwner.EffectRunner),
 		Context:  frontend.Context,
@@ -524,6 +539,7 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 		},
 		ConversationConfiguration: bindings.ConversationConfiguration,
 		ContinueClaude:            bindings.Continuation.ContinueClaudeSessionWithText,
+		ContinueDSH:               bindings.Continuation.ContinueDSHSessionWithText,
 	})}
 	// The workspace command services read the workspace card presentation and
 	// the conversation service at construction, so they are built once those
@@ -695,6 +711,7 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 			ModelCommands: bindings.ModelCommands, ModelSettings: bindings.ModelSettings,
 			ScopedRoutingConfiguration: bindings.ScopedRoutingConfiguration, ServiceTier: bindings.ServiceTier,
 			Debug: bindings.Debug, BackendUpgrades: bindings.BackendUpgrades,
+			DSHStatus:           bindings.DSHStatus,
 			UpgradePresentation: bindings.UpgradePresentation, Upgrades: bindings.Upgrades,
 			State: frontend.State(), Config: frontend.Config(), ConfiguredBackend: configuredBackend,
 			MakeSessionKey:      feishuapp.SessionKeyBuilder(frontend.FrontendID()),
@@ -738,7 +755,7 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 			Upgrades: bindings.Upgrades, BackendUpgrades: bindings.BackendUpgrades,
 			BackendActions: bindings.BackendActions,
 		}, feishuapp.SystemCardActionInputs{
-			Debug: bindings.Debug, BackendUpgrades: bindings.BackendUpgrades,
+			Debug: bindings.Debug, BackendUpgrades: bindings.BackendUpgrades, DSHStatus: bindings.DSHStatus,
 			BackendActions: bindings.BackendActions, CompleteMenuCommand: menuCommands.Complete,
 		}, feishuapp.MenuCoreCardActionInputs{
 			Backend: configuredBackend, State: frontend.State(), Renderer: feishuClient,
@@ -843,6 +860,23 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 		TurnMetadata: bindings.TurnMetadata, ConversationQuery: bindings.ConversationQuery,
 		Conversations: bindings.Conversations,
 		Submissions:   bindings.Submissions, AsyncRunner: asyncRunner,
+	}
+	*dshRuntimeInputs = feishuapp.DSHRuntimePortInputs{
+		Runtime:               deps,
+		Feishu:                feishuClient,
+		PendingCards:          pendingCards,
+		PendingReplies:        bindings.PendingReplies,
+		SubmissionLookup:      bindings.SubmissionLookup,
+		ModelSnapshots:        bindings.ModelSnapshots,
+		ModelAcknowledgements: bindings.ModelAcknowledgements,
+		ItemContext:           bindings.ItemContext,
+		TurnPresentation:      bindings.TurnPresentation,
+		Turns:                 bindings.Turns,
+		BackendFailure:        bindings.BackendFailure,
+		Usage:                 bindings.Usage,
+		ConversationQuery:     bindings.ConversationQuery,
+		Conversations:         bindings.Conversations,
+		AsyncRunner:           asyncRunner,
 	}
 	// Building a configured Claude backend calls ClaudeFactory immediately, so
 	// its port inputs must be fully composed before any backend is constructed.

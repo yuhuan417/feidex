@@ -60,6 +60,9 @@ func modelCardActionHandlers(inputs ModelCardActionInputs) map[string]cardAction
 				}
 				return infoCard("已打开当前群内辅助模型配置", card), nil
 			}
+			if inputs.Backend() == domainbackend.BackendDSH {
+				return warningCard("DSH 不支持辅助模型配置"), nil
+			}
 			if inputs.Backend() == domainbackend.BackendClaude {
 				return infoCard("已打开 Claude 辅助模型配置", inputs.ModelCommands.RenderClaudeAuxiliaryModelConfigCard(sessionKey, "menu.model_auxiliary")), nil
 			}

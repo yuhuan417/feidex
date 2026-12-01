@@ -36,16 +36,23 @@ func (r ModelOptionsRepository) activeBackend() string {
 }
 
 func optionsForBackend(backend string, cfg *fileconfig.Config) []string {
-	if backend == fileconfig.RuntimeBackendCodex {
+	switch backend {
+	case fileconfig.RuntimeBackendCodex:
 		return cfg.Codex.ModelOptions
+	case fileconfig.RuntimeBackendDSH:
+		return cfg.DSH.ModelOptions
+	default:
+		return cfg.Claude.ModelOptions
 	}
-	return cfg.Claude.ModelOptions
 }
 
 func setOptionsForBackend(backend string, cfg *fileconfig.Config, options []string) {
-	if backend == fileconfig.RuntimeBackendCodex {
+	switch backend {
+	case fileconfig.RuntimeBackendCodex:
 		cfg.Codex.ModelOptions = options
-		return
+	case fileconfig.RuntimeBackendDSH:
+		cfg.DSH.ModelOptions = options
+	default:
+		cfg.Claude.ModelOptions = options
 	}
-	cfg.Claude.ModelOptions = options
 }

@@ -40,7 +40,7 @@ type CapabilitySpec struct {
 
 // Kinds returns all supported backend kind strings.
 func Kinds() []string {
-	return []string{runtime.BackendCodex, runtime.BackendClaude}
+	return []string{runtime.BackendCodex, runtime.BackendClaude, runtime.BackendDSH}
 }
 
 // ForKind returns the capability spec for the given backend kind.
@@ -83,6 +83,25 @@ func ForKind(kind string) CapabilitySpec {
 				FeatureWorkspacePermissions:        true,
 			},
 		}
+	case runtime.BackendDSH:
+		return CapabilitySpec{
+			Kind: runtime.BackendDSH,
+			Conversation: ConversationPresentation{
+				Slash:          "/session",
+				Noun:           "会话",
+				MenuLabel:      "会话管理",
+				IDLabel:        "session id",
+				IDPlaceholder:  "SESSION_ID",
+				SummaryLabel:   "session",
+				HelpGroupLabel: "session",
+			},
+			Features: map[Feature]bool{
+				FeatureSkills:                      true,
+				FeatureConversationSessionCommands: true,
+				FeatureConversationPermissions:     true,
+				FeatureWorkspacePermissions:        true,
+			},
+		}
 	default:
 		return CapabilitySpec{
 			Kind: "",
@@ -117,7 +136,7 @@ func (s CapabilitySpec) MissingConversationLabel() string {
 
 // RewriteConversationText rewrites generic conversation text to backend-specific terminology.
 func (s CapabilitySpec) RewriteConversationText(text string) string {
-	if s.Kind != runtime.BackendClaude {
+	if s.Kind != runtime.BackendClaude && s.Kind != runtime.BackendDSH {
 		return text
 	}
 	text = strings.ReplaceAll(text, "线程", s.Conversation.Noun)

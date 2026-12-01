@@ -43,9 +43,17 @@ type ConfigurationService struct {
 type ConfigurationCommandDeps struct {
 	HandleCodexModelCommand  func(msg *feishu.InboundMessage, args []string) error
 	HandleClaudeModelCommand func(msg *feishu.InboundMessage, args []string) error
+	HandleDSHModelCommand    func(msg *feishu.InboundMessage, args []string) error
 }
 
 type ConfigurationClaudeDeps struct {
+	CompleteModelSet          func(action *feishu.CardAction, modelID string) (*callback.CardActionTriggerResponse, error)
+	CompleteModelOptionAdd    func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error)
+	CompleteModelOptionRemove func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error)
+	CompleteEffortSet         func(action *feishu.CardAction, effort string) (*callback.CardActionTriggerResponse, error)
+}
+
+type ConfigurationDSHDeps struct {
 	CompleteModelSet          func(action *feishu.CardAction, modelID string) (*callback.CardActionTriggerResponse, error)
 	CompleteModelOptionAdd    func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error)
 	CompleteModelOptionRemove func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error)
@@ -67,6 +75,7 @@ type ConfigurationDeps struct {
 	Driver      Driver
 	Commands    ConfigurationCommandDeps
 	Claude      ConfigurationClaudeDeps
+	DSH         ConfigurationDSHDeps
 	Codex       ConfigurationCodexDeps
 }
 
@@ -90,6 +99,11 @@ func (s ConfigurationService) HandleModelCommand(msg *feishu.InboundMessage, arg
 			return fmt.Errorf("Claude model command handler not configured")
 		}
 		return s.deps.Commands.HandleClaudeModelCommand(msg, args)
+	case domainbackend.BackendDSH:
+		if s.deps.Commands.HandleDSHModelCommand == nil {
+			return fmt.Errorf("DSH model command handler not configured")
+		}
+		return s.deps.Commands.HandleDSHModelCommand(msg, args)
 	default:
 		return unsupportedBackendError(configuredBackend(s.Permissions))
 	}
@@ -140,6 +154,11 @@ func (s ConfigurationService) CompleteModelOptionAdd(action *feishu.CardAction) 
 		return s.deps.Codex.CompleteModelOptionAdd(action)
 	case domainbackend.BackendClaude:
 		return s.CompleteClaudeModelOptionAdd(action)
+	case domainbackend.BackendDSH:
+		if s.deps.DSH.CompleteModelOptionAdd == nil {
+			return nil, fmt.Errorf("DSH model option add handler not configured")
+		}
+		return s.deps.DSH.CompleteModelOptionAdd(action)
 	default:
 		return unsupportedBackendActionResponse(configuredBackend(s.Permissions)), nil
 	}
@@ -156,6 +175,11 @@ func (s ConfigurationService) CompleteModelOptionRemove(action *feishu.CardActio
 		return s.deps.Codex.CompleteModelOptionRemove(action)
 	case domainbackend.BackendClaude:
 		return s.CompleteClaudeModelOptionRemove(action)
+	case domainbackend.BackendDSH:
+		if s.deps.DSH.CompleteModelOptionRemove == nil {
+			return nil, fmt.Errorf("DSH model option remove handler not configured")
+		}
+		return s.deps.DSH.CompleteModelOptionRemove(action)
 	default:
 		return unsupportedBackendActionResponse(configuredBackend(s.Permissions)), nil
 	}
@@ -289,6 +313,11 @@ func (s ConfigurationService) CompleteGlobalModelSet(action *feishu.CardAction, 
 			return s.CompleteClaudeModelSet(action, modelID)
 		}
 		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: "Claude model set handler not configured"}}, nil
+	case domainbackend.BackendDSH:
+		if s.deps.DSH.CompleteModelSet != nil {
+			return s.deps.DSH.CompleteModelSet(action, modelID)
+		}
+		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: "DSH model set handler not configured"}}, nil
 	default:
 		return unsupportedBackendActionResponse(configuredBackend(s.Permissions)), nil
 	}
@@ -313,6 +342,11 @@ func (s ConfigurationService) CompleteGlobalReasoningEffortSet(action *feishu.Ca
 			return s.CompleteClaudeEffortSet(action, reasoningEffort)
 		}
 		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: "Claude effort set handler not configured"}}, nil
+	case domainbackend.BackendDSH:
+		if s.deps.DSH.CompleteEffortSet != nil {
+			return s.deps.DSH.CompleteEffortSet(action, reasoningEffort)
+		}
+		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: "DSH effort set handler not configured"}}, nil
 	default:
 		return unsupportedBackendActionResponse(configuredBackend(s.Permissions)), nil
 	}
@@ -335,9 +369,52 @@ func (s ConfigurationService) StatusCardBody(sess *conversation.Session) string 
 		return s.RenderCodexStatusBody(sess)
 	case domainbackend.BackendClaude:
 		return s.RenderClaudeStatusBody(sess)
+	case domainbackend.BackendDSH:
+		return s.RenderDSHStatusBody(sess)
 	default:
 		return s.backendRequiredStatusBody()
 	}
+}
+
+// RenderDSHStatusBody renders the DSH status card body.
+func (s ConfigurationService) RenderDSHStatusBody(sess *conversation.Session) string {
+	workspaceID := defaultWorkspaceID(s.Permissions)
+	conversationLabel := "-"
+	conversationID := "-"
+	status := "idle"
+	queueLen := 0
+	var ws *config.Workspace
+	if sess != nil {
+		if strings.TrimSpace(sess.WorkspaceID) != "" {
+			workspaceID = sess.WorkspaceID
+		}
+		conversationLabel = appthreadview.CurrentThreadLabel(sess.ActiveThreadName, sess.ActiveThreadPreview, sess.ActiveThreadID)
+		conversationID = firstNonEmpty(sess.ActiveThreadID, "-")
+		status = firstNonEmpty(sess.Status, "idle")
+		queueLen = len(sess.Queue)
+	}
+	cfg := configurationSnapshot(s.Permissions)
+	ws = config.FindWorkspace(cfg, workspaceID)
+	model := firstNonEmpty(configuredDSHModel(cfg), "(follow DSH default)")
+	effort := firstNonEmpty(configuredDSHEffort(cfg), "(follow DSH default)")
+	feishuCfg := feishuConfig(s.Permissions)
+	lines := []string{
+		"状态: `" + status + "`",
+		"backend: `" + firstNonEmpty(configuredBackend(s.Permissions), "unset") + "`",
+		"版本: `" + buildinfo.CurrentVersion() + "`",
+		"log level: " + appdebugview.RenderRuntimeLogLevelValue(),
+		"工作区: `" + workspaceID + "`",
+		"会话: " + conversationLabel,
+		"session_id: `" + conversationID + "`",
+		"DSH model: `" + model + "`",
+		"DSH effort: `" + effort + "`",
+		"auto retry: `" + map[bool]string{true: "on", false: "off"}[autoRetryEnabled(s.Permissions)] + "`",
+		"quiet: `" + appquietmode.StatusText(appquietmode.Mode(feishuCfg)) + "`",
+		"queue_len: `" + fmt.Sprintf("%d", queueLen) + "`",
+	}
+	lines = s.deps.Driver.Permission().AppendStatusLines(s.Permissions, lines[:len(lines)-1], sess, ws)
+	lines = append(lines, "queue_len: `"+fmt.Sprintf("%d", queueLen)+"`")
+	return strings.Join(lines, "\n")
 }
 
 // RenderClaudeStatusBody renders the Claude status card body.
@@ -506,4 +583,16 @@ func configuredGlobalReasoningEffort(cfg *config.Config) string {
 		return ""
 	}
 	return strings.TrimSpace(cfg.Codex.ReasoningEffort)
+}
+func configuredDSHModel(cfg *config.Config) string {
+	if cfg == nil {
+		return ""
+	}
+	return strings.TrimSpace(cfg.DSH.Model)
+}
+func configuredDSHEffort(cfg *config.Config) string {
+	if cfg == nil {
+		return ""
+	}
+	return strings.TrimSpace(cfg.DSH.ReasoningEffort)
 }

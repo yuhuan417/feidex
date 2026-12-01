@@ -15,6 +15,8 @@ import (
 	"feidex/internal/application/frontend"
 	workspaceapp "feidex/internal/application/workspace"
 	"feidex/internal/config"
+	domainbackend "feidex/internal/domain/backend"
+	"feidex/internal/dshrpc"
 	"feidex/internal/feishu"
 	"feidex/internal/runtime/maintenance"
 	"feidex/internal/state"
@@ -174,8 +176,17 @@ func availableBackendsForApp(deps BackendRuntimeDeps) []backend.AvailableBackend
 	if deps.cfg == nil {
 		return nil
 	}
-	out := make([]backend.AvailableBackend, 0, 2)
+	out := make([]backend.AvailableBackend, 0, 3)
 	for _, runtime := range backendruntime.Backends() {
+		if runtime.Kind() == domainbackend.BackendDSH {
+			socketPath := dshrpc.ResolveSocketPath(deps.cfg.DSH.SocketPath)
+			out = append(out, backend.AvailableBackend{
+				Kind:    domainbackend.BackendDSH,
+				Command: "dsh",
+				Path:    socketPath,
+			})
+			continue
+		}
 		command := runtime.ConfiguredCommand(backendRuntimeContextForApp(deps.currentBackend()))
 		if command == "" {
 			continue

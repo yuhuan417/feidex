@@ -21,13 +21,13 @@ type CommandFeatureInputs struct {
 	Menu, Backend, Primary, Review, Quiet, Plan, Compact, Download CommandHandler
 	History, Skills, Usage, Interrupt, Fork, New, Thread, Session  CommandHandler
 	Threads, Workspace, Model, Effort, Fast, Debug, Status, Help   CommandHandler
-	Codex, Claude, Upgrade                                         CommandHandler
+	Codex, Claude, DSH, Upgrade                                    CommandHandler
 	Goal                                                           CommandRawHandler
 
-	MenuRoot, MenuTools, MenuGroupModel, MenuGroupSystem   MenuNodeRenderer
-	MenuGroupBackend, MenuCurrentBot, MenuCurrentWorkspace MenuNodeRenderer
-	MenuThread, MenuWorkspace, MenuReview, MenuSkills      MenuNodeRenderer
-	MenuDebugLogs, MenuCodexUpgrade, MenuClaudeUpgrade     MenuNodeRenderer
+	MenuRoot, MenuTools, MenuGroupModel, MenuGroupSystem          MenuNodeRenderer
+	MenuGroupBackend, MenuCurrentBot, MenuCurrentWorkspace        MenuNodeRenderer
+	MenuThread, MenuWorkspace, MenuReview, MenuSkills             MenuNodeRenderer
+	MenuDebugLogs, MenuCodexUpgrade, MenuClaudeUpgrade, MenuDSH   MenuNodeRenderer
 }
 
 func BuildFeatureRegistryInputs(inputs CommandFeatureInputs) FeatureRegistryInputs {
@@ -41,7 +41,7 @@ func BuildFeatureRegistryInputs(inputs CommandFeatureInputs) FeatureRegistryInpu
 			"session": inputs.Session, "threads": inputs.Threads, "workspace": inputs.Workspace,
 			"model": inputs.Model, "effort": inputs.Effort, "fast": inputs.Fast,
 			"debug": inputs.Debug, "status": inputs.Status, "help": inputs.Help,
-			"codex": inputs.Codex, "claude": inputs.Claude, "upgrade": inputs.Upgrade,
+			"codex": inputs.Codex, "claude": inputs.Claude, "dsh": inputs.DSH, "upgrade": inputs.Upgrade,
 		},
 		RawCommands: map[string]CommandRawHandler{"goal": inputs.Goal},
 		Renderers: map[string]MenuNodeRenderer{
@@ -52,6 +52,7 @@ func BuildFeatureRegistryInputs(inputs CommandFeatureInputs) FeatureRegistryInpu
 			"menu.workspace": inputs.MenuWorkspace, "menu.review": inputs.MenuReview,
 			"menu.skills": inputs.MenuSkills, "menu.debug.logs": inputs.MenuDebugLogs,
 			"menu.codex_upgrade": inputs.MenuCodexUpgrade, "menu.claude_upgrade": inputs.MenuClaudeUpgrade,
+			"menu.dsh_status": inputs.MenuDSH,
 		},
 	}
 }

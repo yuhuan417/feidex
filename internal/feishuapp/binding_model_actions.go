@@ -38,6 +38,8 @@ func (s bindingService) renderBindingModelConfigCard(sessionKey string, binding 
 		return s.renderBindingCodexModelConfigCard(sessionKey, binding, result), nil
 	case domainbackend.BackendClaude:
 		return s.renderBindingClaudeModelConfigCard(sessionKey, binding), nil
+	case domainbackend.BackendDSH:
+		return s.renderBindingDSHModelConfigCard(sessionKey, binding), nil
 	default:
 		body := strings.Join([]string{
 			"backend: `" + textutil.FirstNonEmpty(s.deps.ConfiguredBackend(), "unset") + "`",
@@ -259,6 +261,126 @@ func (s bindingService) renderBindingClaudeModelConfigCard(sessionKey string, bi
 	}.Render()
 }
 
+func (s bindingService) renderBindingDSHModelConfigCard(sessionKey string, binding *state.AgentBinding) map[string]any {
+	cfg := configReadCopy(s.deps.Config, s.deps.ConfigMu)
+	if binding == nil {
+		binding = &state.AgentBinding{}
+	}
+	modelOverride := strings.TrimSpace(binding.ModelOverride)
+	effortOverride := strings.TrimSpace(binding.ReasoningEffortOverride)
+	sess := s.deps.State.Session(sessionKey)
+	settings, origins := s.deps.ModelSnapshots.DesiredTraced(domainbackend.BackendDSH, sess)
+
+	var result catalog.ModelListResult
+	if s.deps.ModelCommands.FetchDSHModelList != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if fetched, err := s.deps.ModelCommands.FetchDSHModelList(ctx); err == nil {
+			result = fetched
+		}
+		cancel()
+	}
+	result = appmodelconfig.MergeDSHModelOptions(result, cfg)
+
+	selectedModel := appmodelconfig.FindModelEntry(result, settings.Model)
+	currentModel := textutil.FirstNonEmpty(settings.Model, "(follow DSH default)")
+	if selectedModel != nil {
+		currentModel = textutil.FirstNonEmpty(selectedModel.DisplayName, selectedModel.ID, selectedModel.Model)
+	}
+	currentEffort := textutil.FirstNonEmpty(settings.Effort, "(default)")
+	modelSource := groupSettingSourceText(origins.Model, settings.Model, "跟随 Bot 默认 (DSH 默认)")
+	effortSource := groupEffortSourceText(origins.Effort, settings.Effort, selectedModel)
+
+	elements := []map[string]any{
+		{"tag": "markdown", "content": "当前模型: `" + currentModel + "`\n模型来源: " + modelSource + "\n当前推理强度: `" + currentEffort + "`\n推理来源: " + effortSource + "\n\n支持从 DSH 在线目录选择或使用 `/model set <provider::model|default>`。"},
+		{"tag": "markdown", "content": "选择模型"},
+	}
+
+	modelOptions := []cards.SelectStaticOption{{
+		Text: func() string {
+			if modelOverride == "" {
+				return "当前 · 跟随 Bot 默认"
+			}
+			return "跟随 Bot 默认"
+		}(),
+		Value: appmodelconfig.DefaultOptionValue,
+	}}
+	modelInitial := appmodelconfig.DefaultOptionValue
+	seenModel := map[string]struct{}{}
+	for _, item := range result.Data {
+		id := textutil.FirstNonEmpty(strings.TrimSpace(item.ID), strings.TrimSpace(item.Model))
+		if id == "" {
+			continue
+		}
+		if _, dup := seenModel[id]; dup {
+			continue
+		}
+		seenModel[id] = struct{}{}
+		label := textutil.FirstNonEmpty(strings.TrimSpace(item.DisplayName), id)
+		if modelOverride != "" && id == modelOverride {
+			label = "当前 · " + label
+			modelInitial = id
+		}
+		modelOptions = append(modelOptions, cards.SelectStaticOption{Text: label, Value: id})
+	}
+	if modelOverride != "" && modelInitial == appmodelconfig.DefaultOptionValue {
+		modelOptions = append(modelOptions, cards.SelectStaticOption{Text: "当前 · 自定义 (`" + modelOverride + "`)", Value: modelOverride})
+		modelInitial = modelOverride
+	}
+	elements = append(elements, cards.BuildSelectStaticElement(
+		"dsh_model_config_select_model",
+		"选择模型",
+		map[string]any{"action": "model.config.select_model", "session_key": sessionKey, "menu_action": "menu.model"},
+		modelOptions,
+		modelInitial,
+	))
+
+	effortOptions := []cards.SelectStaticOption{{
+		Text: func() string {
+			if effortOverride == "" {
+				return "当前 · 跟随 Bot 默认"
+			}
+			return "跟随 Bot 默认"
+		}(),
+		Value: appmodelconfig.DefaultOptionValue,
+	}}
+	effortInitial := appmodelconfig.DefaultOptionValue
+	if effortOverride != "" {
+		effortInitial = effortOverride
+	}
+	efforts := []string{"low", "medium", "high", "xhigh"}
+	if selectedModel != nil && len(selectedModel.SupportedReasoningEfforts) > 0 {
+		efforts = make([]string, 0, len(selectedModel.SupportedReasoningEfforts))
+		for _, opt := range selectedModel.SupportedReasoningEfforts {
+			if v := strings.TrimSpace(opt.ReasoningEffort); v != "" {
+				efforts = append(efforts, v)
+			}
+		}
+	}
+	for _, effort := range efforts {
+		label := effort
+		if effortOverride != "" && effort == effortOverride {
+			label = "当前 · " + label
+		}
+		effortOptions = append(effortOptions, cards.SelectStaticOption{Text: label, Value: effort})
+	}
+	elements = append(elements,
+		map[string]any{"tag": "markdown", "content": "选择推理强度"},
+		cards.BuildSelectStaticElement(
+			"dsh_model_config_select_effort",
+			"选择推理强度",
+			map[string]any{"action": "model.config.select_effort", "session_key": sessionKey, "menu_action": "menu.model"},
+			effortOptions,
+			effortInitial,
+		),
+	)
+	elements = append(elements, appmodelconfig.RenderDSHModelOptionConfigElements(cfg, sessionKey, "menu.model")...)
+	return appmenuutil.MarkdownPageCard{
+		Node: "menu.model", SessionKey: sessionKey, Title: "模型配置", Color: "blue",
+		Elements: elements,
+		Tail:     []map[string]any{{"tag": "markdown", "content": s.modelConfigStatus(sessionKey)}},
+	}.Render()
+}
+
 func (s bindingService) renderBindingAuxiliaryModelConfigCard(sessionKey string, binding *state.AgentBinding) (map[string]any, error) {
 	cfg := configReadCopy(s.deps.Config, s.deps.ConfigMu)
 	if binding == nil {
@@ -379,7 +501,7 @@ func (s bindingService) completeModelOption(action *feishu.CardAction, sessionKe
 		if err := service.UpdateCodexModelOptionsConfig(value, add); err != nil {
 			return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: err.Error()}}, nil
 		}
-	case domainbackend.BackendClaude:
+	case domainbackend.BackendClaude, domainbackend.BackendDSH:
 		if err := service.UpdateClaudeModelOptionsConfig(value, add); err != nil {
 			return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: err.Error()}}, nil
 		}
@@ -417,7 +539,7 @@ func (s bindingService) commandModelOption(msg *feishu.InboundMessage, args []st
 		if err := service.UpdateCodexModelOptionsConfig(value, add); err != nil {
 			return err
 		}
-	case domainbackend.BackendClaude:
+	case domainbackend.BackendClaude, domainbackend.BackendDSH:
 		if err := service.UpdateClaudeModelOptionsConfig(value, add); err != nil {
 			return err
 		}
@@ -543,6 +665,8 @@ func backendLabel(backend string) string {
 		return "Codex"
 	case domainbackend.BackendClaude:
 		return "Claude"
+	case domainbackend.BackendDSH:
+		return "DSH"
 	default:
 		return strings.TrimSpace(backend)
 	}

@@ -116,34 +116,42 @@ func ProfileField(profile *BotProfile, setting Setting, backend string) *string 
 	}
 	switch setting {
 	case Model:
-		if backend == modelconfig.BackendClaude {
+		switch backend {
+		case modelconfig.BackendClaude:
 			return &profile.ClaudeModel
+		case modelconfig.BackendDSH:
+			return &profile.DSHModel
+		default:
+			return &profile.Model
 		}
-		return &profile.Model
 	case Effort:
 		return &profile.ReasoningEffort
 	case PlanModel:
-		if backend == modelconfig.BackendClaude {
+		if backend != modelconfig.BackendCodex && backend != "" {
 			return nil
 		}
 		return &profile.PlanModel
 	case PlanEffort:
-		if backend == modelconfig.BackendClaude {
+		if backend != modelconfig.BackendCodex && backend != "" {
 			return nil
 		}
 		return &profile.PlanReasoningEffort
 	case ReviewModel:
-		if backend == modelconfig.BackendClaude {
+		if backend != modelconfig.BackendCodex && backend != "" {
 			return nil
 		}
 		return &profile.ReviewModel
 	case SubagentModel:
-		if backend == modelconfig.BackendClaude {
+		switch backend {
+		case modelconfig.BackendClaude:
 			return &profile.ClaudeSubagentModel
+		case modelconfig.BackendDSH:
+			return nil
+		default:
+			return &profile.SubagentModel
 		}
-		return &profile.SubagentModel
 	case SubagentEffort:
-		if backend == modelconfig.BackendClaude {
+		if backend != modelconfig.BackendCodex && backend != "" {
 			return nil
 		}
 		return &profile.SubagentReasoningEffort
@@ -163,6 +171,9 @@ func ProfileField(profile *BotProfile, setting Setting, backend string) *string 
 	case MultiAgent:
 		return &profile.MultiAgentMode
 	case Permissions:
+		if backend == modelconfig.BackendDSH {
+			return &profile.DSHPermissionMode
+		}
 		return &profile.ClaudePermissionMode
 	}
 	return nil
@@ -184,37 +195,49 @@ func GlobalField(values *modelconfig.GlobalValues, setting Setting, backend stri
 	}
 	switch setting {
 	case Model:
-		if backend == modelconfig.BackendClaude {
+		switch backend {
+		case modelconfig.BackendClaude:
 			return &values.ClaudeModel
+		case modelconfig.BackendDSH:
+			return &values.DSHModel
+		default:
+			return &values.Model
 		}
-		return &values.Model
 	case Effort:
-		if backend == modelconfig.BackendClaude {
+		switch backend {
+		case modelconfig.BackendClaude:
 			return &values.ClaudeEffort
+		case modelconfig.BackendDSH:
+			return &values.DSHEffort
+		default:
+			return &values.Effort
 		}
-		return &values.Effort
 	case PlanModel:
-		if backend == modelconfig.BackendClaude {
+		if backend != modelconfig.BackendCodex && backend != "" {
 			return nil
 		}
 		return &values.PlanModel
 	case PlanEffort:
-		if backend == modelconfig.BackendClaude {
+		if backend != modelconfig.BackendCodex && backend != "" {
 			return nil
 		}
 		return &values.PlanEffort
 	case ReviewModel:
-		if backend == modelconfig.BackendClaude {
+		if backend != modelconfig.BackendCodex && backend != "" {
 			return nil
 		}
 		return &values.ReviewModel
 	case SubagentModel:
-		if backend == modelconfig.BackendClaude {
+		switch backend {
+		case modelconfig.BackendClaude:
 			return &values.ClaudeSubagent
+		case modelconfig.BackendDSH:
+			return nil
+		default:
+			return &values.SubagentModel
 		}
-		return &values.SubagentModel
 	case SubagentEffort:
-		if backend == modelconfig.BackendClaude {
+		if backend != modelconfig.BackendCodex && backend != "" {
 			return nil
 		}
 		return &values.SubagentEffort

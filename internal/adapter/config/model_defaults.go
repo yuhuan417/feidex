@@ -59,11 +59,18 @@ func (r ModelDefaultsRepository) UpdateDefaults(mutate func(*modelapp.DefaultsRe
 }
 
 func globalModelValues(cfg *fileconfig.Config) domain.GlobalValues {
-	return domain.GlobalValues{Model: cfg.Codex.Model, Effort: cfg.Codex.ReasoningEffort, PlanModel: cfg.Codex.PlanModel, PlanEffort: cfg.Codex.PlanReasoningEffort, ReviewModel: cfg.Codex.ReviewModel, SubagentModel: cfg.Codex.SubagentModel, SubagentEffort: cfg.Codex.SubagentReasoningEffort, ClaudeModel: cfg.Claude.Model, ClaudeEffort: cfg.Claude.Effort, ClaudeSmallModel: cfg.Claude.SmallModel, ClaudeSubagent: cfg.Claude.SubagentModel}
+	return domain.GlobalValues{
+		Model: cfg.Codex.Model, Effort: cfg.Codex.ReasoningEffort,
+		PlanModel: cfg.Codex.PlanModel, PlanEffort: cfg.Codex.PlanReasoningEffort,
+		ReviewModel: cfg.Codex.ReviewModel, SubagentModel: cfg.Codex.SubagentModel, SubagentEffort: cfg.Codex.SubagentReasoningEffort,
+		ClaudeModel: cfg.Claude.Model, ClaudeEffort: cfg.Claude.Effort, ClaudeSmallModel: cfg.Claude.SmallModel, ClaudeSubagent: cfg.Claude.SubagentModel,
+		DSHModel: cfg.DSH.Model, DSHEffort: cfg.DSH.ReasoningEffort,
+	}
 }
 func applyGlobalModelValues(cfg *fileconfig.Config, v domain.GlobalValues) {
 	cfg.Codex.Model, cfg.Codex.ReasoningEffort = v.Model, v.Effort
 	cfg.Codex.PlanModel, cfg.Codex.PlanReasoningEffort = v.PlanModel, v.PlanEffort
 	cfg.Codex.ReviewModel, cfg.Codex.SubagentModel, cfg.Codex.SubagentReasoningEffort = v.ReviewModel, v.SubagentModel, v.SubagentEffort
 	cfg.Claude.Model, cfg.Claude.Effort, cfg.Claude.SmallModel, cfg.Claude.SubagentModel = v.ClaudeModel, v.ClaudeEffort, v.ClaudeSmallModel, v.ClaudeSubagent
+	cfg.DSH.Model, cfg.DSH.ReasoningEffort = v.DSHModel, v.DSHEffort
 }

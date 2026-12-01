@@ -122,6 +122,24 @@ func TestCommonMenuFamiliesRenderEquallyForP2PAndGroup(t *testing.T) {
 	}
 	assertBackActionIsLast(t, p2pClaudeModelConfig)
 	assertBackActionIsLast(t, groupClaudeModelConfig)
+
+	selectBackendForTest(a, domainbackend.BackendDSH)
+	a.cfg.Feishu.Backend = domainbackend.BackendDSH
+	p2pDSHModelConfig := a.bindings.ModelCommands.RenderDSHModelConfigCard(catalog.ModelListResult{}, p2pKey, "menu.model")
+	groupDSHModelConfig := a.bindings.BindingCommands.renderBindingDSHModelConfigCard(groupKey, binding)
+	for _, card := range []map[string]any{p2pDSHModelConfig, groupDSHModelConfig} {
+		if containsMenuAction(card, "menu.fast") {
+			t.Fatal("DSH model configuration must omit /fast config")
+		}
+		if containsMenuAction(card, "menu.model_auxiliary") {
+			t.Fatal("DSH model configuration must omit auxiliary model config")
+		}
+	}
+	if p2p := menuCardSignature(t, p2pDSHModelConfig); !reflect.DeepEqual(p2p, menuCardSignature(t, groupDSHModelConfig)) {
+		t.Fatalf("p2p/group DSH model configuration differs:\np2p:   %#v\ngroup: %#v", p2p, menuCardSignature(t, groupDSHModelConfig))
+	}
+	assertBackActionIsLast(t, p2pDSHModelConfig)
+	assertBackActionIsLast(t, groupDSHModelConfig)
 }
 
 func containsMenuAction(card map[string]any, actionName string) bool {

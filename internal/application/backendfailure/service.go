@@ -242,6 +242,18 @@ func (s BackendFailureService) FailClaudeSessionActiveWork(sessionKey, threadID 
 	s.FailBackendActiveWork("claude", sessionKey, threadID, message)
 }
 
+// FailDSHSessionActiveWork fails active DSH submissions after bridge transport loss.
+func (s BackendFailureService) FailDSHSessionActiveWork(sessionKey, threadID string, err error) {
+	if strings.TrimSpace(sessionKey) == "" && strings.TrimSpace(threadID) == "" {
+		return
+	}
+	message := "DSH Web Bridge 连接异常断开。"
+	if detail := ErrorText(err); detail != "" {
+		message = fmt.Sprintf("DSH Web Bridge 连接异常断开：%s", detail)
+	}
+	s.FailBackendActiveWork("dsh", sessionKey, threadID, message)
+}
+
 // FailBackendActiveWork iterates all sessions belonging to this frontend,
 // finds active operations matching the failure scope, and fails them.
 func (s BackendFailureService) FailBackendActiveWork(backend, scopeSessionKey, scopeThreadID, message string) {

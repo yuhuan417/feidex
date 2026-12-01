@@ -50,6 +50,9 @@ func ContinuationPorts(
 	deps.StartSteerSubmission = func(sessionKey string, sess *conversation.Session, sub *domainsubmission.Submission, ws *config.Workspace, notifyFailure bool) error {
 		return queue.StartNextClaudeSubmissionWithFailureNoticeEx(sessionKey, sess, sub, ws, notifyFailure, true)
 	}
+	deps.StartDSHSteerSubmission = func(sessionKey string, sess *conversation.Session, sub *domainsubmission.Submission, ws *config.Workspace, notifyFailure bool, expectedTurnID string) error {
+		return queue.StartNextDSHSubmissionWithFailureNoticeEx(sessionKey, sess, sub, ws, notifyFailure, true, expectedTurnID)
+	}
 	deps.AddBackgroundWorkflowSteer = func(sessionKey, threadID string, sub *domainsubmission.Submission) error {
 		return queue.AddClaudeBackgroundWorkflowSteer(sessionKey, threadID, sub)
 	}

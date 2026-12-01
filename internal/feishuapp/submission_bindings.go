@@ -344,6 +344,9 @@ func SubmissionPorts(inputs SubmissionPortInputs) appsubmission.Dependencies {
 			}
 			return claudeClientAdapter{claude: runtime.currentClaudeCore()}
 		},
+		DSHClient: func() appsubmission.QueueDSHClient {
+			return runtime.currentDSHCore()
+		},
 		AgentBinding: func(chatType, chatID string) *state.AgentBinding {
 			return agentBindingForChat(stateStore, chatType, chatID)
 		},

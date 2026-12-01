@@ -42,7 +42,8 @@ func (r ModelSourceRepository) ModelSourceRevision(sess *conversation.Session) m
 			ReviewModel: cfg.Codex.ReviewModel, SubagentModel: cfg.Codex.SubagentModel,
 			SubagentEffort: cfg.Codex.SubagentReasoningEffort,
 			ClaudeModel:    cfg.Claude.Model, ClaudeEffort: cfg.Claude.Effort,
-			ClaudeSmallModel: cfg.Claude.SmallModel, ClaudeSubagent: cfg.Claude.SubagentModel}
+			ClaudeSmallModel: cfg.Claude.SmallModel, ClaudeSubagent: cfg.Claude.SubagentModel,
+			DSHModel: cfg.DSH.Model, DSHEffort: cfg.DSH.ReasoningEffort}
 	}
 	return result
 }

@@ -7,6 +7,7 @@ import (
 	appstate "feidex/internal/adapter/storage/json/scoped"
 	"feidex/internal/application"
 	compaction "feidex/internal/application/compaction"
+	domainbackend "feidex/internal/domain/backend"
 	"feidex/internal/domain/conversation"
 	"feidex/internal/domain/identity"
 	"feidex/internal/feishu"
@@ -32,7 +33,16 @@ func CompactionPorts(contextFn func() context.Context, st *appstate.Store, owner
 	runtime := runtimeView{owner: owner}
 	return compaction.Dependencies{
 		Context: contextFn, Repository: compactSessionStoreAdapter{Session: st.Session, Sessions: st.Sessions, Save: st.SaveSession},
-		Gateway: compactGateway{client: runtime.requireCodexClient},
+		Gateway: compactGateway{
+			backend: func() string {
+				if owner == nil {
+					return ""
+				}
+				return owner.Backend()
+			},
+			client: runtime.requireCodexClient,
+			dsh:    runtime.currentDSHCore,
+		},
 		Notices: func(ctx context.Context, sess *conversation.Session, text string) {
 			if noticesEnabled && sess.ChatID != "" {
 				_ = newEffectRunner(owner).Run(ctx, []application.Effect{application.SendMessage{
@@ -45,9 +55,24 @@ func CompactionPorts(contextFn func() context.Context, st *appstate.Store, owner
 	}
 }
 
-type compactGateway struct{ client func() (CodexClient, error) }
+type compactGateway struct {
+	backend func() string
+	client  func() (CodexClient, error)
+	dsh     func() DSHCore
+}
+
+func (g compactGateway) IsSynchronous() bool {
+	return g.backend != nil && g.backend() == domainbackend.BackendDSH
+}
 
 func (g compactGateway) StartCompaction(ctx context.Context, threadID string) error {
+	if g.backend != nil && g.backend() == domainbackend.BackendDSH {
+		if g.dsh == nil || g.dsh() == nil {
+			return fmt.Errorf("DSH runtime unavailable")
+		}
+		_, err := g.dsh().Compact(ctx, threadID)
+		return err
+	}
 	client, err := g.client()
 	if err != nil {
 		return err

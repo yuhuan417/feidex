@@ -17,6 +17,9 @@ func (s *RenderService) RenderWorkspaceSettingsCard(key string, view workspaceap
 		title, noun, field = "配置 Multi-Agent Mode", "multi-agent mode", "multi_agent_mode"
 	case workspaceapp.SettingPermission:
 		title, noun, field = "配置默认权限", "Claude 权限模式", "mode"
+		if view.Backend == "dsh" {
+			noun = "DSH 权限模式"
+		}
 	}
 	action := "workspace." + string(view.Setting) + ".set"
 	value := func(setting string) map[string]any {
@@ -32,7 +35,7 @@ func (s *RenderService) RenderWorkspaceSettingsCard(key string, view workspaceap
 		if view.CurrentValue != "" {
 			override = "`" + view.CurrentValue + "`"
 		}
-		body = "配置当前工作区默认 Claude 权限模式。\n\n当前工作区: `" + view.WorkspaceID + "`\n生效值: `" + view.EffectiveValue + "`\n当前覆盖: " + override
+		body = "配置当前工作区默认 " + noun + "。\n\n当前工作区: `" + view.WorkspaceID + "`\n生效值: `" + view.EffectiveValue + "`\n当前覆盖: " + override
 		label, style := "跟随全局", "default"
 		if view.Inherited {
 			label, style = "当前 · 跟随全局", "primary"

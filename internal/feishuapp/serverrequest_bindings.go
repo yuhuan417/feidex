@@ -93,6 +93,12 @@ func BuildServerRequests(inputs ServerRequestInputs) *serverrequest.Service {
 					return interactionreply.NewUnsupportedAdapter(backend)
 				}
 				return interactionreply.NewClaudeAdapter(claudeReplyClientShim{claude: runtimeViewOf(inputs.RuntimeOwner).currentClaudeCore()}, backend)
+			case domainbackend.BackendDSH:
+				core := runtimeViewOf(inputs.RuntimeOwner).currentDSHCore()
+				if core == nil {
+					return interactionreply.NewUnsupportedAdapter(backend)
+				}
+				return interactionreply.NewDSHAdapter(core, backend)
 			default:
 				return interactionreply.NewUnsupportedAdapter(backend)
 			}

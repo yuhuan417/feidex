@@ -10,6 +10,8 @@ import (
 	applicationmodelconfig "feidex/internal/application/modelconfig"
 	"feidex/internal/config"
 	"feidex/internal/domain/conversation"
+	catalog "feidex/internal/domain/modelconfig"
+	"feidex/internal/dshrpc"
 	"feidex/internal/feishu"
 	frontendruntime "feidex/internal/runtime"
 	"feidex/internal/textutil"
@@ -59,6 +61,50 @@ func BuildModelCommands(inputs ModelCommandInputs) modelconfig.ModelConfigServic
 		},
 		RequireCodexClient: func() (modelconfig.CodexClient, error) {
 			return runtimeViewOf(inputs.RuntimeOwner).requireCodexGateway()
+		},
+		FetchDSHModelList: func(ctx context.Context) (catalog.ModelListResult, error) {
+			core := runtimeViewOf(inputs.RuntimeOwner).currentDSHCore()
+			if core == nil {
+				return catalog.ModelListResult{}, nil
+			}
+			res, err := core.ModelCatalog(ctx)
+			if err != nil {
+				return catalog.ModelListResult{}, err
+			}
+			out := catalog.ModelListResult{}
+			for _, group := range res.Groups {
+				for _, m := range group.Models {
+					ref := dshrpc.FormatModelRef(group.ID, m.ID)
+					if ref == "" {
+						continue
+					}
+					display := textutil.FirstNonEmpty(strings.TrimSpace(m.Name), ref)
+					if strings.TrimSpace(group.ID) != "" && !strings.Contains(display, group.ID) {
+						display = display + " (" + strings.TrimSpace(group.ID) + ")"
+					}
+					var efforts []catalog.ModelReasoningEffortEntry
+					defaultEffort := ""
+					if m.Reasoning != nil {
+						defaultEffort = strings.TrimSpace(m.Reasoning.DefaultEffort)
+						for _, e := range m.Reasoning.Efforts {
+							if v := strings.TrimSpace(e.ID); v != "" {
+								efforts = append(efforts, catalog.ModelReasoningEffortEntry{ReasoningEffort: v, Description: strings.TrimSpace(e.Description)})
+							}
+						}
+					}
+					isDefault := res.Default != nil && strings.TrimSpace(res.Default.Provider) == strings.TrimSpace(group.ID) && strings.TrimSpace(res.Default.Model) == strings.TrimSpace(m.ID)
+					out.Data = append(out.Data, catalog.ModelListEntry{
+						ID:                        ref,
+						Model:                     strings.TrimSpace(m.ID),
+						DisplayName:               display,
+						Description:               strings.TrimSpace(m.Description),
+						SupportedReasoningEfforts: efforts,
+						DefaultReasoningEffort:    defaultEffort,
+						IsDefault:                 isDefault,
+					})
+				}
+			}
+			return out, nil
 		},
 		MakeSessionKey: func(msg *feishu.InboundMessage) string {
 			return SessionKeyBuilder(inputs.FrontendID)(msg)
@@ -111,9 +157,12 @@ func (s sessionModelConfigSource) ForSession(sessionKey string) *config.Config {
 	}
 	values := s.snapshots.Auxiliary(sess)
 	main := s.snapshots.Desired(view.configuredBackend(), sess)
-	if main.Backend == "claude" {
+	switch main.Backend {
+	case "claude":
 		clone.Claude.Model, clone.Claude.Effort = main.Model, main.Effort
-	} else {
+	case "dsh":
+		clone.DSH.Model, clone.DSH.ReasoningEffort = main.Model, main.Effort
+	default:
 		clone.Codex.Model, clone.Codex.ReasoningEffort = main.Model, main.Effort
 	}
 	clone.Codex.PlanModel, clone.Codex.PlanReasoningEffort = values.PlanModel, values.PlanEffort

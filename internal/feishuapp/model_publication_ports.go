@@ -18,13 +18,20 @@ func ModelDefaultsPublisher(owner *frontendruntime.FrontendOwner, cfg *config.Co
 }
 
 func (p modelDefaultsPublisher) PublishDefaults(backend string) {
-	if backend != "claude" {
-		return
-	}
-	if core := (runtimeView{owner: p.runtimeOwner}).currentClaudeCore(); core != nil {
-		p.configMu.RLock()
-		cfg := p.cfg.Claude
-		p.configMu.RUnlock()
-		core.UpdateConfig(cfg)
+	switch backend {
+	case "claude":
+		if core := (runtimeView{owner: p.runtimeOwner}).currentClaudeCore(); core != nil {
+			p.configMu.RLock()
+			cfg := p.cfg.Claude
+			p.configMu.RUnlock()
+			core.UpdateConfig(cfg)
+		}
+	case "dsh":
+		if core := (runtimeView{owner: p.runtimeOwner}).currentDSHCore(); core != nil {
+			p.configMu.RLock()
+			cfg := p.cfg.DSH
+			p.configMu.RUnlock()
+			core.UpdateConfig(cfg)
+		}
 	}
 }

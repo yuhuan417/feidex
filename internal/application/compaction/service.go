@@ -84,6 +84,9 @@ func (s Service) StartThreadCompaction(sessionKey string) (*conversation.Session
 		RestoreSession(store, sessionKey, threadID, previousStatus)
 		return nil, err
 	}
+	if syncGW, ok := s.Deps.Gateway.(interface{ IsSynchronous() bool }); ok && syncGW.IsSynchronous() {
+		s.CompleteStandaloneCompactTurn(threadID, "")
+	}
 	return store.GetSession(sessionKey), nil
 }
 

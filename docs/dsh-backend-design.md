@@ -1,7 +1,42 @@
 # DSH Backend Design
 
-状态: Draft
-日期: 2026-11-17
+状态: Implemented (Web Bridge Plugin Architecture)
+更新日期: 2026-12-01
+
+## 实现概要（Web Bridge 架构）
+
+为了满足“与 `npx @deepseek-ai/dsh@latest web` 实时共享同一份运行中对话记录与会话目录”的核心需求，当前实现采用 **DSH Web Profile 插件桥接** 架构（而非独立的 `sdk` profile 进程）：
+
+```text
+Feishu callbacks and cards
+        |
+internal/feishuapp + internal/application
+        | typed backend-neutral operations and events
+internal/runtime/dsh
+        | lazy Unix socket reconnect, cursor replay, bidirectional Web/Goal turn adoption
+internal/adapter/backend/dsh + internal/adapter/backend/interactionreply
+        | DSH bridge protocol mapping (events, history, prompt, approvals, questions)
+internal/dshrpc
+        | newline-delimited JSON-RPC 2.0 over Unix domain socket (~/.dsh/feidex-bridge.sock)
+plugins/dsh-feidex-bridge (installed into DSH `web` profile via `dsh plugin --profile web add`)
+        | hooks Cordis services inside `dsh web` (sessionController, approval, userQuestions, goals, etc.)
+DSH Web Agent runtime & persistent session store (shared with browser Web UI)
+```
+
+### 关键设计决策
+
+1. **安装与运行**：用户通过 `npx @deepseek-ai/dsh@latest plugin --profile web add /abs/path/to/feidex/plugins/dsh-feidex-bridge` 将零依赖纯 ESM 插件装入 `web` profile，然后继续按原方式运行 `npx @deepseek-ai/dsh@latest web`。插件自动监听 `~/.dsh/feidex-bridge.sock`（权限 `0600`，可通过 `DSH_FEIDEX_BRIDGE_SOCKET` 或 `[dsh].socket_path` 覆盖）。
+2. **共享对话与双向同步**：
+   - 飞书创建的会话会注册到 DSH `workspaceRegistry`，在 DSH Web 侧栏立即可见；`/session list` 与 `/session resume` 可直接切换 Web 端创建的会话。
+   - 对已绑定到飞书的 DSH 会话，在 DSH Web 端手动发起的 turn 或 DSH `goals` 自动续跑的轮次都会通过 `session/event` 推送到 Feidex，自动在飞书创建锚点卡片（`AdoptExternalTurn`）并同步流式输出；用户在飞书回复该卡片可直接 steer 到该 turn。
+   - 审批与用户提问（含 `plan-review`）通过 `{ prepend: true }` 挂接 DSH 的 `approval/request` 与 `user-questions/request` waterfall，飞书与 DSH Web 端先答者胜出，另一侧收到 `interaction/resolved` 自动收口并更新卡片；客户端断线时 fail closed。
+3. **能力对齐与已知差异**：
+   - 支持：`/session` (`list`/`new`/`fork`/`resume`/`permissions`)、`/workspace permissions`、steer、`/stop`、`/history`、`/usage`、`/model` (`provider::model` + `reasoningEffort` + `model_options`)、`/effort`、`/plan`、`/goal`、`/compact`、`/skills`、`/dsh` (`check`/`reconnect`)、与 `codex`/`claude` 自由切换并保留独立 lineage。
+   - 有意隐藏/差异：不暴露 `/review`、`/fast`、`/thread multiagent`、`/workspace multiagent`、MCP elicitation 和辅助模型配置；DSH 审批仅支持「允许一次」(`allowed-once`) /「拒绝」(`rejected`) /「取消」(`cancelled`)，不提供单工具会话级放行；`/dsh` 仅探测与重连，不杀死或自升级外部 `dsh web` 进程。
+
+---
+
+## 早期草稿背景与约束（历史参考）
 
 ## 目标
 

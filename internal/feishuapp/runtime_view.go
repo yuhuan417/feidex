@@ -65,3 +65,17 @@ func (v runtimeView) setClaudeCore(core ClaudeCore) {
 	}
 	v.owner.SetClaudeCore(core)
 }
+
+func (v runtimeView) currentDSHCore() DSHCore {
+	if v.owner == nil {
+		return nil
+	}
+	return v.owner.DSHCore()
+}
+
+func (v runtimeView) setDSHCore(core DSHCore) {
+	if v.owner == nil {
+		return
+	}
+	v.owner.SetDSHCore(core)
+}

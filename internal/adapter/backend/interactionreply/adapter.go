@@ -9,6 +9,7 @@ import (
 
 	"feidex/internal/adapter/feishu/claudesupport"
 	"feidex/internal/adapter/feishu/pendingforms"
+	"feidex/internal/dshrpc"
 	appruntime "feidex/internal/runtime"
 	"feidex/internal/state"
 )
@@ -24,6 +25,13 @@ type ClaudeReplyClient interface {
 	ResolveApproval(string, appruntime.ClaudeApprovalResolution) error
 	ResolveUserInput(string, map[string]string) error
 	CancelPending(string, string) error
+}
+
+// DSHReplyClient is the narrow interface for DSH bridge pending operations.
+type DSHReplyClient interface {
+	ResolveApproval(requestID, outcome string) error
+	ResolveUserInput(requestID string, answers []dshrpc.AskUserQuestionAnswerItem) error
+	CancelPending(requestID, reason string) error
 }
 
 // ---------- Unsupported ----------
@@ -256,6 +264,132 @@ func (c claudeAdapter) CancelPending(pending *state.PendingRequest) error {
 	default:
 		return nil
 	}
+}
+
+// ---------- DSH ----------
+
+type dshAdapter struct {
+	client DSHReplyClient
+	kind_  string
+}
+
+// NewDSHAdapter returns a interactionapp.BackendReply for the DSH backend.
+func NewDSHAdapter(client DSHReplyClient, backendKind string) interactionapp.BackendReply {
+	return dshAdapter{client: client, kind_: backendKind}
+}
+
+func (d dshAdapter) Kind() string { return d.kind_ }
+
+func (d dshAdapter) ReplyApproval(pending *state.PendingRequest, actionName string, _ json.RawMessage) error {
+	var outcome string
+	switch strings.TrimSpace(actionName) {
+	case "approve", "approval.command.accept", "approval.file.accept", "approval.permissions.accept_turn":
+		outcome = "allowed-once"
+	case "approve_session", "approval.command.accept_session", "approval.file.accept_session", "approval.permissions.accept_session":
+		return interactionapp.Warning{Message: "DSH 不支持单工具会话级放行；请点击「允许一次」或通过 `/session permissions` 调整权限预设。"}
+	case "decline", "approval.command.decline", "approval.file.decline", "approval.permissions.decline":
+		outcome = "rejected"
+	case "cancel", "approval.command.cancel", "approval.file.cancel":
+		outcome = "cancelled"
+	default:
+		return fmt.Errorf("unsupported dsh approval action %q", actionName)
+	}
+	return d.client.ResolveApproval(strings.TrimSpace(pending.ID), outcome)
+}
+
+func (d dshAdapter) ReplyQuickUserInput(pending *state.PendingRequest, payload interaction.ToolUserInputPayload, questionID, answer string) (string, error) {
+	summary := strings.TrimSpace(answer)
+	for _, q := range payload.Questions {
+		if strings.TrimSpace(q.ID) == strings.TrimSpace(questionID) {
+			summary = pendingforms.ToolUserInputSummaryText(q, []string{answer}, q.IsSecret)
+			break
+		}
+	}
+	items := buildDSHUserQuestionAnswers(payload, map[string]string{
+		strings.TrimSpace(questionID): strings.TrimSpace(answer),
+	})
+	return summary, d.client.ResolveUserInput(strings.TrimSpace(pending.ID), items)
+}
+
+func (d dshAdapter) ReplyFormUserInput(pending *state.PendingRequest, payload interaction.ToolUserInputPayload, selections map[string]string) (string, error) {
+	answers, summary, err := claudesupport.ClaudeAnswersFromSelections(payload, selections)
+	if err != nil {
+		return "", interactionapp.Warning{Message: err.Error()}
+	}
+	items := buildDSHUserQuestionAnswers(payload, answers)
+	return summary, d.client.ResolveUserInput(strings.TrimSpace(pending.ID), items)
+}
+
+func (d dshAdapter) ReplyTextUserInput(pending *state.PendingRequest, payload interaction.ToolUserInputPayload, text string) (string, error) {
+	answers, summary, err := claudesupport.ParseClaudeToolUserInputResponse(strings.TrimSpace(text), payload)
+	if err != nil {
+		return "", err
+	}
+	items := buildDSHUserQuestionAnswers(payload, answers)
+	return summary, d.client.ResolveUserInput(strings.TrimSpace(pending.ID), items)
+}
+
+func (dshAdapter) ReplyElicitationAction(*state.PendingRequest, string) error {
+	return fmt.Errorf("dsh backend does not support elicitation form replies")
+}
+
+func (dshAdapter) ReplyElicitationContent(*state.PendingRequest, map[string]any) error {
+	return fmt.Errorf("dsh backend does not support elicitation form replies")
+}
+
+func (dshAdapter) ReplyElicitationForm(*state.PendingRequest, interaction.ElicitationFormPayload, string) (string, error) {
+	return "", fmt.Errorf("dsh backend does not support elicitation form replies")
+}
+
+func (dshAdapter) ReplyElicitationURL(*state.PendingRequest, string) (string, error) {
+	return "", fmt.Errorf("dsh backend does not support elicitation url replies")
+}
+
+func (d dshAdapter) CancelPending(pending *state.PendingRequest) error {
+	return d.client.CancelPending(strings.TrimSpace(pending.ID), "cancelled by user")
+}
+
+func buildDSHUserQuestionAnswers(payload interaction.ToolUserInputPayload, byQuestion map[string]string) []dshrpc.AskUserQuestionAnswerItem {
+	items := make([]dshrpc.AskUserQuestionAnswerItem, 0, len(payload.Questions))
+	for _, q := range payload.Questions {
+		qid := strings.TrimSpace(q.ID)
+		raw := strings.TrimSpace(byQuestion[qid])
+		if raw == "" {
+			raw = strings.TrimSpace(byQuestion[strings.TrimSpace(q.Question)])
+		}
+		if raw == "" {
+			items = append(items, dshrpc.AskUserQuestionAnswerItem{ID: qid, Selected: []string{}})
+			continue
+		}
+		// Match against declared option labels; otherwise treat as custom free-text answer.
+		matchedOption := false
+		for _, opt := range q.Options {
+			if strings.EqualFold(strings.TrimSpace(opt.Label), raw) {
+				items = append(items, dshrpc.AskUserQuestionAnswerItem{
+					ID:       qid,
+					Selected: []string{strings.TrimSpace(opt.Label)},
+				})
+				matchedOption = true
+				break
+			}
+		}
+		if !matchedOption {
+			items = append(items, dshrpc.AskUserQuestionAnswerItem{
+				ID:       qid,
+				Selected: []string{},
+				Custom:   raw,
+			})
+		}
+	}
+	if len(items) == 0 {
+		for k, v := range byQuestion {
+			items = append(items, dshrpc.AskUserQuestionAnswerItem{
+				ID:       strings.TrimSpace(k),
+				Selected: []string{strings.TrimSpace(v)},
+			})
+		}
+	}
+	return items
 }
 
 func pendingRequestIDRaw(pending *state.PendingRequest) json.RawMessage {

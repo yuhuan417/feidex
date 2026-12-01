@@ -18,6 +18,8 @@ type ViewSource struct {
 	Backend              string
 	ClaudePermissionMode string
 	ClaudeBypassEnabled  bool
+	DSHPermissionMode    string
+	DSHPermissionOptions []domain.SettingOption
 	Session              *conversation.Session
 	Selection            *conversation.Session
 	Binding              *routing.AgentBinding
@@ -35,6 +37,8 @@ type View struct {
 	Backend              string
 	ClaudePermissionMode string
 	ClaudeBypassEnabled  bool
+	DSHPermissionMode    string
+	DSHPermissionOptions []domain.SettingOption
 	CurrentID            string
 	Current              *domain.Workspace
 	SettingsWorkspace    *domain.Workspace
@@ -60,7 +64,7 @@ func (s ViewService) Snapshot(key string) View {
 		return View{}
 	}
 	source := s.Repository.WorkspaceViewSource(s.Frontend, key)
-	view := View{Backend: source.Backend, ClaudePermissionMode: source.ClaudePermissionMode, ClaudeBypassEnabled: source.ClaudeBypassEnabled, Workspaces: append([]domain.Workspace(nil), source.Workspaces...), Group: source.Group, CloneRoot: "/", CloneParent: source.ConfigDirectory}
+	view := View{Backend: source.Backend, ClaudePermissionMode: source.ClaudePermissionMode, ClaudeBypassEnabled: source.ClaudeBypassEnabled, DSHPermissionMode: source.DSHPermissionMode, DSHPermissionOptions: append([]domain.SettingOption(nil), source.DSHPermissionOptions...), Workspaces: append([]domain.Workspace(nil), source.Workspaces...), Group: source.Group, CloneRoot: "/", CloneParent: source.ConfigDirectory}
 	view.ConfigActions = WorkspaceConfigActions(view.Backend)
 	if view.CloneParent == "" {
 		view.CloneParent = "."
@@ -146,7 +150,7 @@ func PendingPreview(pending *routing.AgentBindingPendingMessage) string {
 }
 
 func WorkspaceConfigActions(kind string) []string {
-	if kind == "claude" {
+	if kind == "claude" || kind == "dsh" {
 		return []string{"workspace.permission_mode.menu"}
 	}
 	return []string{"workspace.sandbox.menu", "workspace.policy.menu", "workspace.multiagent.menu"}

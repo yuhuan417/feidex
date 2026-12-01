@@ -9,6 +9,7 @@ import (
 )
 
 type SettingsRevision struct {
+	Backend     string
 	Workspace   *domain.Workspace
 	Session     *conversation.Session
 	Profile     *routing.BotProfile
@@ -29,16 +30,23 @@ func (s SettingsService) Set(key, id string, setting routing.Setting, raw string
 	return s.Repository.UpdateSettings(key, id, func(revision *SettingsRevision) error {
 		value := strings.TrimSpace(raw)
 		if setting == routing.Permissions {
-			switch value {
-			case "inherit", "follow", "clear", "unset":
-				value = ""
-			case "", "default", "acceptEdits":
-			case "bypassPermissions":
-				if !revision.AllowBypass {
-					return fmt.Errorf("当前未启用 claude.dangerously_skip_permissions")
+			if revision.Backend == "dsh" {
+				switch strings.ToLower(value) {
+				case "inherit", "follow", "clear", "unset", "default":
+					value = ""
 				}
-			default:
-				return fmt.Errorf("不支持的 Claude 权限模式")
+			} else {
+				switch value {
+				case "inherit", "follow", "clear", "unset":
+					value = ""
+				case "", "default", "acceptEdits":
+				case "bypassPermissions":
+					if !revision.AllowBypass {
+						return fmt.Errorf("当前未启用 claude.dangerously_skip_permissions")
+					}
+				default:
+					return fmt.Errorf("不支持的 Claude 权限模式")
+				}
 			}
 		} else {
 			var options []domain.SettingOption
@@ -74,7 +82,11 @@ func (s SettingsService) Set(key, id string, setting routing.Setting, raw string
 		case routing.MultiAgent:
 			ws.MultiAgentMode = value
 		case routing.Permissions:
-			ws.ClaudePermissionMode = value
+			if revision.Backend == "dsh" {
+				ws.DSHPermissionMode = value
+			} else {
+				ws.ClaudePermissionMode = value
+			}
 		}
 		if revision.Session != nil && revision.Session.ChatType == "p2p" {
 			if revision.Profile == nil {
@@ -89,7 +101,11 @@ func (s SettingsService) Set(key, id string, setting routing.Setting, raw string
 			case routing.MultiAgent:
 				p.MultiAgentMode = value
 			case routing.Permissions:
-				p.ClaudePermissionMode = value
+				if revision.Backend == "dsh" {
+					p.DSHPermissionMode = value
+				} else {
+					p.ClaudePermissionMode = value
+				}
 			}
 		}
 		return nil

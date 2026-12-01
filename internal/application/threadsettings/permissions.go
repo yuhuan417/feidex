@@ -12,6 +12,7 @@ import (
 )
 
 type PermissionRevision struct {
+	Backend     string
 	Session     *conversation.Session
 	Binding     *routing.AgentBinding
 	Profile     *routing.BotProfile
@@ -39,17 +40,29 @@ type PermissionService struct {
 }
 
 func (s PermissionService) Set(key, threadID, raw, messageID string, async bool) (*conversation.Session, error) {
+	revision := s.Source.PermissionRevision(key)
 	value := strings.TrimSpace(raw)
-	switch value {
-	case "inherit", "follow", "clear", "unset", "workspace", "global":
-		value = ""
-	case "", "default", "acceptEdits":
-	case "bypassPermissions":
-		if !s.Source.PermissionRevision(key).AllowBypass {
-			return nil, fmt.Errorf("当前未启用 `claude.dangerously_skip_permissions`，不能切到 `bypassPermissions`")
+	if revision.Backend == "dsh" {
+		switch strings.ToLower(value) {
+		case "inherit", "follow", "clear", "unset", "workspace", "global", "default":
+			value = ""
+		default:
+			if strings.ContainsAny(value, " \t\r\n") {
+				return nil, fmt.Errorf("不支持的 DSH 权限预设 `%s`", value)
+			}
 		}
-	default:
-		return nil, fmt.Errorf("不支持的 Claude 权限模式 `%s`", value)
+	} else {
+		switch value {
+		case "inherit", "follow", "clear", "unset", "workspace", "global":
+			value = ""
+		case "", "default", "acceptEdits":
+		case "bypassPermissions":
+			if !revision.AllowBypass {
+				return nil, fmt.Errorf("当前未启用 `claude.dangerously_skip_permissions`，不能切到 `bypassPermissions`")
+			}
+		default:
+			return nil, fmt.Errorf("不支持的 Claude 权限模式 `%s`", value)
+		}
 	}
 	sess, err := s.Settings.Set(key, threadID, routing.Permissions, value)
 	if err != nil {
@@ -73,8 +86,37 @@ func (s PermissionService) apply(key, threadID string) error {
 	if revision.Session == nil || revision.Session.ActiveThreadID != threadID {
 		return nil
 	}
-	mode := conversation.ResolveSettings(revision.Session, revision.Binding, revision.Profile, revision.Workspace, revision.Default).ClaudePermissionMode
+	var mode string
+	if revision.Backend == "dsh" {
+		mode = resolveDSHPermissionMode(revision)
+	} else {
+		mode = conversation.ResolveSettings(revision.Session, revision.Binding, revision.Profile, revision.Workspace, revision.Default).ClaudePermissionMode
+	}
 	ctx, cancel := context.WithTimeout(s.Context(), 5*time.Second)
 	defer cancel()
 	return s.Runtime.ApplyPermission(ctx, key, mode)
+}
+
+func resolveDSHPermissionMode(revision PermissionRevision) string {
+	if revision.Session != nil {
+		if v := strings.TrimSpace(revision.Session.ActiveClaudePermissionMode); v != "" && v != "default" {
+			return v
+		}
+	}
+	if revision.Binding != nil {
+		if v := strings.TrimSpace(revision.Binding.DSHPermissionMode); v != "" && v != "default" {
+			return v
+		}
+	}
+	if revision.Workspace != nil {
+		if v := strings.TrimSpace(revision.Workspace.DSHPermissionMode); v != "" && v != "default" {
+			return v
+		}
+	}
+	if revision.Profile != nil {
+		if v := strings.TrimSpace(revision.Profile.DSHPermissionMode); v != "" && v != "default" {
+			return v
+		}
+	}
+	return strings.TrimSpace(revision.Default)
 }

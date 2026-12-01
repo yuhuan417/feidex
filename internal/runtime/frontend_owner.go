@@ -38,6 +38,7 @@ type FrontendOwner struct {
 
 	clientsMu      sync.RWMutex
 	claude         ClaudeCore
+	dsh            DSHCore
 	backend        string
 	trafficMu      sync.Mutex
 	messageTraffic int
@@ -49,7 +50,7 @@ func (o *FrontendOwner) Shutdown(ctx context.Context, stopTransport func()) erro
 		o.Announcements.Stop()
 	}
 	stopTransport()
-	backendErr := (&BackendHandle{Backend: o.Backend(), Codex: o.CodexClient(), Claude: o.ClaudeCore()}).Close()
+	backendErr := (&BackendHandle{Backend: o.Backend(), Codex: o.CodexClient(), Claude: o.ClaudeCore(), DSH: o.DSHCore()}).Close()
 	var mcpErr error
 	if o.MCP != nil {
 		mcpErr = o.MCP.Stop(ctx)
@@ -69,7 +70,7 @@ func NewFrontendOwner() *FrontendOwner {
 	return &FrontendOwner{
 		WorkspaceCloneOps:   workspace.NewCloneTracker(),
 		PendingSkills:       skill.NewTracker(),
-		MaintenanceTrackers: TrackerMap{BackendKeyCodex: NewMaintenanceTracker(), BackendKeyClaude: NewMaintenanceTracker()},
+		MaintenanceTrackers: TrackerMap{BackendKeyCodex: NewMaintenanceTracker(), BackendKeyClaude: NewMaintenanceTracker(), BackendKeyDSH: NewMaintenanceTracker()},
 		SessionActors:       NewSessionActors(),
 		LiveThreads:         NewLiveThreads(),
 		AutoRetries:         appautoretry.NewTracker(ScheduleDelayedTask),
@@ -130,6 +131,24 @@ func (o *FrontendOwner) SetClaudeCore(core ClaudeCore) {
 	}
 	o.clientsMu.Lock()
 	o.claude = core
+	o.clientsMu.Unlock()
+}
+
+func (o *FrontendOwner) DSHCore() DSHCore {
+	if o == nil {
+		return nil
+	}
+	o.clientsMu.RLock()
+	defer o.clientsMu.RUnlock()
+	return o.dsh
+}
+
+func (o *FrontendOwner) SetDSHCore(core DSHCore) {
+	if o == nil {
+		return
+	}
+	o.clientsMu.Lock()
+	o.dsh = core
 	o.clientsMu.Unlock()
 }
 
