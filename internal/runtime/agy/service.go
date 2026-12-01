@@ -740,7 +740,7 @@ func (s *Service) dispatchPrompt(ctx context.Context, sessionKey, threadID, turn
 			SessionKey:  sessionKey,
 			SessionID:   threadID,
 			ToolStarted: make(map[string]bool),
-		ToolCalls:   make(map[string]agyrpc.SessionUpdate),
+			ToolCalls:   make(map[string]agyrpc.SessionUpdate),
 		}
 		s.sessionsByKey[sessionKey] = st
 		s.sessionKeyByID[threadID] = sessionKey
