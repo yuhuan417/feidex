@@ -26,29 +26,96 @@ type DynamicToolCardTemplate struct {
 	Detail  string
 }
 
-func ClassifyDynamicTool(toolName string) DynamicToolCategory {
+func normalizeDynamicToolName(toolName string) string {
 	toolName = strings.TrimSpace(toolName)
-	switch {
-	case strings.HasPrefix(strings.ToLower(toolName), "mcp__"):
+	lower := strings.ToLower(toolName)
+	if strings.HasPrefix(lower, "default_api:") {
+		lower = strings.TrimSpace(lower[len("default_api:"):])
+	}
+	return lower
+}
+
+func ClassifyDynamicTool(toolName string) DynamicToolCategory {
+	lower := normalizeDynamicToolName(toolName)
+	if lower == "" {
+		return DynamicToolUnknownCategory
+	}
+	if strings.HasPrefix(lower, "mcp__") {
 		return DynamicToolMCPCategory
 	}
-	switch toolName {
-	case "feishu_send_im_file", "feishu_send_im_image", "feishu_send_im_video":
+	switch lower {
+	// MCP tools (Claude / Codex / DSH / AGY)
+	case "feishu_send_im_file", "feishu_send_im_image", "feishu_send_im_video",
+		"list_mcp_resources", "read_mcp_resource", "listmcpresourcestool", "readmcpresourcetool":
 		return DynamicToolMCPCategory
-	case "Read", "Edit", "Write", "NotebookEdit", "Glob", "Grep":
+
+	// Code & filesystem tools (Claude / AGY / DSH / Codex)
+	case "read", "edit", "multiedit", "write", "notebookedit", "notebookread", "glob", "grep", "ls", "lsp",
+		"read_file", "write_file", "edit_file", "view_file", "view_file_outline", "view_code_item",
+		"write_to_file", "replace_file_content", "multi_replace_file_content",
+		"list_dir", "find_by_name", "grep_search", "codebase_search",
+		"file_read", "file_edit", "file_write", "str_replace", "str_replace_editor",
+		"create_file", "delete_file", "apply_patch", "patch", "ripgrep", "rg",
+		"find", "find_files", "list_directory", "search_files", "code_search",
+		"grep_files", "view_image":
 		return DynamicToolCodeCategory
-	case "Bash", "KillShell":
+
+	// Shell & command tools (Claude / AGY / DSH / Codex)
+	case "bash", "killshell", "monitor",
+		"run_command", "manage_task", "command_status", "send_command_input",
+		"bash_persistent", "pwsh", "pwsh_persistent", "terminal", "shell", "exec", "run_shell",
+		"shell_command", "exec_command", "write_stdin", "local_shell", "container.exec":
 		return DynamicToolShellCategory
-	case "WebSearch", "WebFetch":
+
+	// Web & browser tools (Claude / AGY / DSH / Codex)
+	case "websearch", "webfetch",
+		"search_web", "read_url_content", "fetch_url", "open_url",
+		"web_search", "web_fetch", "fetch", "http_fetch", "browser_open", "browser_navigate",
+		"web.search_query", "web.open", "web.fetch":
 		return DynamicToolWebCategory
-	case "TodoWrite":
+
+	// Todo / checklist tools (Claude / AGY / DSH / Codex)
+	case "todowrite", "todoread",
+		"update_steps",
+		"todo_write", "todo_read", "update_todos", "write_todos", "task_list_update",
+		"update_plan":
 		return DynamicToolTodoCategory
-	case "EnterPlanMode", "AskUserQuestion", "ExitPlanMode":
+
+	// Plan & interactive question tools (Claude / AGY / DSH / Codex)
+	case "enterplanmode", "askuserquestion", "exitplanmode",
+		"ask_question",
+		"ask_user_question", "enter_plan_mode", "exit_plan_mode", "plan_mode",
+		"request_user_input":
 		return DynamicToolPlanCategory
-	case "Agent", "Task", "TaskOutput", "TaskCreate", "TaskGet", "TaskUpdate", "TaskList", "TaskStop", "SendMessage", "TeamCreate", "TeamDelete":
+
+	// Subagent, task, goal, workflow, schedule & swarm tools (Claude / AGY / DSH / Codex)
+	case "agent", "task", "taskoutput", "taskcreate", "taskget", "taskupdate", "tasklist", "taskstop",
+		"sendmessage", "teamcreate", "teamdelete", "croncreate", "crondelete", "cronlist", "schedulewakeup",
+		"invoke_subagent", "define_subagent", "manage_subagents", "send_message", "run_workflow", "schedule", "swarm",
+		"subagent", "spawn_subagent", "delegate",
+		"goal_create", "goal_edit", "goal_pause", "goal_resume", "goal_clear",
+		"task_create", "task_update", "task_list", "task_get", "task_stop", "task_output",
+		"spawn_agent", "send_input", "wait", "wait_agent", "close_agent", "resume_agent", "collab_agent":
 		return DynamicToolTaskCategory
-	case "Skill", "ToolSearch", "MCPSearch":
+
+	// Skill & tool discovery (Claude / AGY / DSH / Codex)
+	case "skill", "toolsearch", "mcpsearch",
+		"use_skill", "load_skill", "tool_search", "mcp_search":
 		return DynamicToolSkillCategory
+
+	default:
+		return DynamicToolUnknownCategory
+	}
+}
+
+func classifyDynamicToolByKind(kind string) DynamicToolCategory {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "read", "edit", "delete", "move", "search":
+		return DynamicToolCodeCategory
+	case "execute":
+		return DynamicToolShellCategory
+	case "fetch":
+		return DynamicToolWebCategory
 	default:
 		return DynamicToolUnknownCategory
 	}
@@ -60,12 +127,15 @@ func BuildClaudeDynamicToolCardTemplate(item map[string]any, workspaceCwd string
 	input := item["input"]
 	category := ClassifyDynamicTool(toolName)
 	if category == DynamicToolUnknownCategory {
+		category = classifyDynamicToolByKind(StringValue(item["kind"]))
+	}
+	if category == DynamicToolUnknownCategory {
 		raw := strings.TrimSpace(PrettyJSON(item))
 		if raw == "" {
-			return DynamicToolCardTemplate{Title: "Claude 工具", Color: "grey"}
+			return DynamicToolCardTemplate{Title: "工具调用", Color: "grey"}
 		}
 		return DynamicToolCardTemplate{
-			Title:  "Claude 工具",
+			Title:  "工具调用",
 			Color:  "grey",
 			Detail: MarkdownCodeBlockWithLang("json", raw),
 		}
@@ -125,7 +195,7 @@ func dynamicToolCardMeta(category DynamicToolCategory) (string, string) {
 	case DynamicToolMCPCategory:
 		return "MCP 工具", "blue"
 	default:
-		return "Claude 工具", "grey"
+		return "工具调用", "grey"
 	}
 }
 
@@ -185,6 +255,15 @@ func dynamicToolPath(m map[string]any, workspaceCwd string) string {
 		m,
 		"file_path",
 		"path",
+		"Path",
+		"TargetFile",
+		"target_file",
+		"AbsolutePath",
+		"absolute_path",
+		"DirectoryPath",
+		"directory_path",
+		"SearchDirectory",
+		"SearchPath",
 		"notebook_path",
 		"target_path",
 		"targetPath",
@@ -206,6 +285,9 @@ func summaryInlineLine(label, value string) string {
 
 func DisplayToolName(toolName string) string {
 	toolName = strings.TrimSpace(toolName)
+	if strings.HasPrefix(strings.ToLower(toolName), "default_api:") {
+		toolName = strings.TrimSpace(toolName[len("default_api:"):])
+	}
 	parts := strings.SplitN(toolName, "__", 3)
 	if len(parts) == 3 && strings.EqualFold(parts[0], "mcp") {
 		return strings.Trim(parts[1]+"/"+parts[2], "/")
@@ -255,54 +337,63 @@ func BuildQuietSearchLine(query, path string) string {
 
 func buildCodeToolSummaryLines(toolName string, input any, workspaceCwd string) []string {
 	m := ToolInputMap(input)
-	lines := []string{summaryInlineLine("工具", toolName)}
+	lines := []string{summaryInlineLine("工具", DisplayToolName(toolName))}
 	path := dynamicToolPath(m, workspaceCwd)
-	switch strings.TrimSpace(toolName) {
-	case "Read":
+	switch normalizeDynamicToolName(toolName) {
+	case "read", "read_file", "file_read", "view_file", "view_file_outline", "view_code_item", "notebookread", "view_image":
 		lines = append(lines, summaryInlineLine("读取", path))
-	case "Edit":
+	case "edit", "multiedit", "edit_file", "file_edit", "str_replace", "str_replace_editor", "replace_file_content", "multi_replace_file_content", "apply_patch", "patch":
 		lines = append(lines, summaryInlineLine("编辑", path))
-	case "Write":
+	case "write", "write_file", "file_write", "write_to_file", "create_file":
 		lines = append(lines, summaryInlineLine("写入", path))
-	case "NotebookEdit":
+	case "delete_file":
+		lines = append(lines, summaryInlineLine("删除", path))
+	case "notebookedit":
 		lines = append(lines, summaryInlineLine("笔记本", path))
-	case "Glob":
-		lines = append(lines, summaryInlineLine("模式", inputString(m, "glob", "pattern")))
+	case "ls", "list_dir", "list_directory":
+		lines = append(lines, summaryInlineLine("目录", path))
+	case "glob", "find", "find_files", "find_by_name":
+		lines = append(lines, summaryInlineLine("模式", inputString(m, "glob", "pattern", "Pattern", "name")))
 		lines = append(lines, summaryInlineLine("范围", path))
-	case "Grep":
-		lines = append(lines, summaryInlineLine("检索", inputString(m, "pattern", "query")))
+	case "grep", "grep_search", "grep_files", "ripgrep", "rg", "search_files", "code_search", "codebase_search":
+		lines = append(lines, summaryInlineLine("检索", inputString(m, "pattern", "query", "Query", "regex")))
 		lines = append(lines, summaryInlineLine("范围", path))
+	default:
+		if path != "" {
+			lines = append(lines, summaryInlineLine("路径", path))
+		}
 	}
-	if before, after := inputString(m, "old_string"), inputString(m, "new_string"); before != "" || after != "" {
+	if before, after := inputString(m, "old_string", "TargetContent", "Target"), inputString(m, "new_string", "ReplacementContent", "Replacement"); before != "" || after != "" {
 		lines = append(lines, "- 替换: "+MarkdownInlineCode(Truncate(before, 48))+" -> "+MarkdownInlineCode(Truncate(after, 48)))
 	}
-	lines = append(lines, summaryInlineLine("目录", inputStringRenderedPath(m, workspaceCwd, "cwd", "workdir")))
+	lines = append(lines, summaryInlineLine("目录", inputStringRenderedPath(m, workspaceCwd, "cwd", "workdir", "Cwd")))
 	return TrimmedNonEmptyStrings(lines)
 }
 
 func buildShellToolSummaryLines(toolName string, input any, workspaceCwd string) []string {
 	m := ToolInputMap(input)
-	lines := []string{summaryInlineLine("工具", toolName)}
-	if command := inputString(m, "command", "cmd"); command != "" {
+	lines := []string{summaryInlineLine("工具", DisplayToolName(toolName))}
+	if command := inputString(m, "command", "cmd", "CommandLine", "script"); command != "" {
 		lines = append(lines, "命令:\n"+MarkdownCodeBlockWithLang("bash", Truncate(command, 280)))
 	}
-	lines = append(lines, summaryInlineLine("目录", inputStringRenderedPath(m, workspaceCwd, "cwd", "workdir")))
+	lines = append(lines, summaryInlineLine("操作", inputString(m, "Action", "action", "TaskId", "task_id")))
+	lines = append(lines, summaryInlineLine("目录", inputStringRenderedPath(m, workspaceCwd, "cwd", "workdir", "Cwd")))
 	return TrimmedNonEmptyStrings(lines)
 }
 
 func buildWebToolSummaryLines(toolName string, input any) []string {
 	m := ToolInputMap(input)
-	lines := []string{summaryInlineLine("工具", toolName)}
-	if query := inputString(m, "query"); query != "" {
+	lines := []string{summaryInlineLine("工具", DisplayToolName(toolName))}
+	if query := inputString(m, "query", "Query", "q"); query != "" {
 		lines = append(lines, "搜索:\n"+MarkdownCodeBlock(Truncate(query, 280)))
 	}
-	lines = append(lines, summaryInlineLine("URL", inputString(m, "url")))
-	lines = append(lines, summaryInlineLine("说明", inputString(m, "prompt", "description")))
+	lines = append(lines, summaryInlineLine("URL", inputString(m, "url", "Url", "URI")))
+	lines = append(lines, summaryInlineLine("说明", inputString(m, "prompt", "description", "domain")))
 	return TrimmedNonEmptyStrings(lines)
 }
 
 func buildTodoToolSummaryLines(toolName string, input any) []string {
-	lines := []string{summaryInlineLine("工具", toolName)}
+	lines := []string{summaryInlineLine("工具", DisplayToolName(toolName))}
 	if todoLines := SummarizeTodoInputLines(ToolInputMap(input)); len(todoLines) > 0 {
 		lines = append(lines, todoLines...)
 	}
@@ -311,27 +402,28 @@ func buildTodoToolSummaryLines(toolName string, input any) []string {
 
 func buildPlanToolSummaryLines(toolName string, input any) []string {
 	m := ToolInputMap(input)
-	lines := []string{summaryInlineLine("工具", toolName)}
-	lines = append(lines, summaryInlineLine("说明", inputString(m, "prompt", "description", "question")))
+	lines := []string{summaryInlineLine("工具", DisplayToolName(toolName))}
+	lines = append(lines, summaryInlineLine("说明", inputString(m, "prompt", "description", "question", "header")))
 	return TrimmedNonEmptyStrings(lines)
 }
 
 func buildTaskToolSummaryLines(toolName string, input any) []string {
 	m := ToolInputMap(input)
-	lines := []string{summaryInlineLine("工具", toolName)}
-	lines = append(lines, summaryInlineLine("任务", inputString(m, "taskId", "task_id", "subject")))
+	lines := []string{summaryInlineLine("工具", DisplayToolName(toolName))}
+	lines = append(lines, summaryInlineLine("角色", inputString(m, "Role", "role", "TypeName", "subagent_type")))
+	lines = append(lines, summaryInlineLine("任务", inputString(m, "taskId", "task_id", "TaskId", "subject", "title", "Name")))
 	lines = append(lines, summaryInlineLine("团队", inputString(m, "team_name", "team")))
-	lines = append(lines, summaryInlineLine("负责人", inputString(m, "owner", "recipient")))
-	lines = append(lines, summaryInlineLine("状态", inputString(m, "status", "type")))
-	lines = append(lines, summaryInlineLine("说明", inputString(m, "activeForm", "description", "content", "prompt")))
+	lines = append(lines, summaryInlineLine("负责人", inputString(m, "owner", "recipient", "Recipient", "name")))
+	lines = append(lines, summaryInlineLine("状态", inputString(m, "status", "type", "action", "Action")))
+	lines = append(lines, summaryInlineLine("说明", inputString(m, "activeForm", "description", "Description", "content", "Message", "prompt", "Prompt", "brief")))
 	return TrimmedNonEmptyStrings(lines)
 }
 
 func buildSkillToolSummaryLines(toolName string, input any) []string {
 	m := ToolInputMap(input)
-	lines := []string{summaryInlineLine("工具", toolName)}
-	lines = append(lines, summaryInlineLine("查询", inputString(m, "query", "prompt", "description")))
-	lines = append(lines, summaryInlineLine("名称", inputString(m, "name", "skill")))
+	lines := []string{summaryInlineLine("工具", DisplayToolName(toolName))}
+	lines = append(lines, summaryInlineLine("查询", inputString(m, "query", "Query", "prompt", "description")))
+	lines = append(lines, summaryInlineLine("名称", inputString(m, "name", "Name", "skill")))
 	return TrimmedNonEmptyStrings(lines)
 }
 
@@ -344,26 +436,41 @@ func buildMCPToolSummaryLines(toolName string, input any, workspaceCwd string) [
 func buildCodeToolProgressLines(toolName string, input any, workspaceCwd string) []string {
 	m := ToolInputMap(input)
 	path := dynamicToolPath(m, workspaceCwd)
-	switch strings.TrimSpace(toolName) {
-	case "Read":
+	switch normalizeDynamicToolName(toolName) {
+	case "read", "read_file", "file_read", "view_file", "view_file_outline", "view_code_item", "notebookread", "view_image":
+		if path == "" {
+			return nil
+		}
 		return TrimmedNonEmptyStrings([]string{"Read " + MarkdownInlineCode(QuietDisplayFileName(path))})
-	case "Edit", "Write", "NotebookEdit":
+	case "edit", "multiedit", "write", "notebookedit", "edit_file", "file_edit", "write_file", "file_write", "write_to_file", "create_file", "str_replace", "str_replace_editor", "replace_file_content", "multi_replace_file_content", "apply_patch", "patch":
+		if path == "" {
+			return nil
+		}
 		return TrimmedNonEmptyStrings([]string{"Update " + MarkdownInlineCode(QuietDisplayFileName(path))})
-	case "Glob":
-		return TrimmedNonEmptyStrings([]string{BuildQuietSearchLine(inputString(m, "glob", "pattern"), path)})
-	case "Grep":
-		return TrimmedNonEmptyStrings([]string{BuildQuietSearchLine(inputString(m, "pattern", "query"), path)})
+	case "ls", "list_dir", "list_directory":
+		if path == "" {
+			return nil
+		}
+		return TrimmedNonEmptyStrings([]string{"List " + MarkdownInlineCode(QuietDisplayFileName(path))})
+	case "glob", "find", "find_files", "find_by_name":
+		return TrimmedNonEmptyStrings([]string{BuildQuietSearchLine(inputString(m, "glob", "pattern", "Pattern", "name"), path)})
+	case "grep", "grep_search", "grep_files", "ripgrep", "rg", "search_files", "code_search", "codebase_search":
+		return TrimmedNonEmptyStrings([]string{BuildQuietSearchLine(inputString(m, "pattern", "query", "Query", "regex"), path)})
 	default:
 		return nil
 	}
 }
 
 func buildShellToolProgressLines(toolName string, input any, workspaceCwd string) []string {
-	switch strings.TrimSpace(toolName) {
-	case "Bash":
-		return nil
-	case "KillShell":
+	switch normalizeDynamicToolName(toolName) {
+	case "killshell":
 		return []string{"Stop shell session"}
+	case "manage_task":
+		m := ToolInputMap(input)
+		if action := inputString(m, "Action", "action"); action != "" {
+			return []string{"Manage task: " + MarkdownInlineCode(action)}
+		}
+		return nil
 	default:
 		return nil
 	}
@@ -371,15 +478,15 @@ func buildShellToolProgressLines(toolName string, input any, workspaceCwd string
 
 func buildWebToolProgressLines(toolName string, input any) []string {
 	m := ToolInputMap(input)
-	switch strings.TrimSpace(toolName) {
-	case "WebSearch":
-		query := inputString(m, "query")
+	switch normalizeDynamicToolName(toolName) {
+	case "websearch", "search_web", "web_search", "web.search_query":
+		query := inputString(m, "query", "Query", "q")
 		if query == "" {
 			return nil
 		}
 		return []string{"Searching the web: " + MarkdownInlineCode(Truncate(query, 120))}
-	case "WebFetch":
-		url := inputString(m, "url")
+	case "webfetch", "read_url_content", "fetch_url", "open_url", "web_fetch", "fetch", "http_fetch", "browser_open", "browser_navigate", "web.open", "web.fetch":
+		url := inputString(m, "url", "Url", "URI")
 		if url == "" {
 			return nil
 		}
@@ -391,15 +498,15 @@ func buildWebToolProgressLines(toolName string, input any) []string {
 
 func buildPlanToolProgressLines(toolName string, input any) []string {
 	m := ToolInputMap(input)
-	switch strings.TrimSpace(toolName) {
-	case "EnterPlanMode":
+	switch normalizeDynamicToolName(toolName) {
+	case "enterplanmode", "enter_plan_mode", "plan_mode":
 		if description := inputString(m, "prompt", "description"); description != "" {
 			return []string{"Enter plan mode: " + MarkdownInlineCode(Truncate(description, 100))}
 		}
 		return []string{"Enter plan mode"}
-	case "AskUserQuestion":
+	case "askuserquestion", "ask_question", "ask_user_question", "request_user_input":
 		return []string{"Ask for user input"}
-	case "ExitPlanMode":
+	case "exitplanmode", "exit_plan_mode":
 		return []string{"Exit plan mode"}
 	default:
 		return nil
@@ -408,26 +515,41 @@ func buildPlanToolProgressLines(toolName string, input any) []string {
 
 func buildTaskToolProgressLines(toolName string, input any) []string {
 	m := ToolInputMap(input)
-	switch strings.TrimSpace(toolName) {
-	case "Agent", "Task":
-		description := inputString(m, "description", "prompt", "task")
+	switch normalizeDynamicToolName(toolName) {
+	case "agent", "task", "invoke_subagent", "subagent", "spawn_subagent", "spawn_agent", "delegate", "collab_agent":
+		description := inputString(m, "Role", "role", "description", "Description", "prompt", "Prompt", "task")
 		if description == "" {
 			return []string{"Spawn subtask"}
 		}
 		return []string{"Spawn subtask: " + MarkdownInlineCode(Truncate(description, 100))}
-	case "TaskCreate":
+	case "run_workflow":
+		if desc := inputString(m, "Description", "description"); desc != "" {
+			return []string{"Run workflow: " + MarkdownInlineCode(Truncate(desc, 100))}
+		}
+		return []string{"Run workflow"}
+	case "swarm":
+		if action := inputString(m, "action", "Action"); action != "" {
+			return []string{"Swarm " + MarkdownInlineCode(action)}
+		}
+		return []string{"Swarm action"}
+	case "schedule", "croncreate", "schedulewakeup":
+		if desc := inputString(m, "Prompt", "prompt", "CronExpression"); desc != "" {
+			return []string{"Schedule: " + MarkdownInlineCode(Truncate(desc, 100))}
+		}
+		return []string{"Schedule task"}
+	case "taskcreate", "task_create":
 		subject := inputString(m, "subject", "title", "description")
 		if subject == "" {
 			return []string{"Create task"}
 		}
 		return []string{"Create task: " + MarkdownInlineCode(Truncate(subject, 100))}
-	case "TaskGet":
+	case "taskget", "task_get":
 		taskID := inputString(m, "taskId", "task_id")
 		if taskID == "" {
 			return []string{"Read task"}
 		}
 		return []string{"Read task " + MarkdownInlineCode(taskID)}
-	case "TaskUpdate":
+	case "taskupdate", "task_update":
 		taskID := inputString(m, "taskId", "task_id")
 		status := inputString(m, "status")
 		activeForm := inputString(m, "activeForm")
@@ -443,33 +565,33 @@ func buildTaskToolProgressLines(toolName string, input any) []string {
 		default:
 			return []string{"Update task"}
 		}
-	case "TaskList":
+	case "tasklist", "task_list":
 		return []string{"List tasks"}
-	case "TaskStop":
-		taskID := inputString(m, "taskId", "task_id")
+	case "taskstop", "task_stop", "close_agent":
+		taskID := inputString(m, "taskId", "task_id", "id")
 		if taskID == "" {
 			return []string{"Stop task"}
 		}
 		return []string{"Stop task " + MarkdownInlineCode(taskID)}
-	case "TaskOutput":
-		taskID := inputString(m, "taskId", "task_id")
+	case "taskoutput", "task_output", "wait", "wait_agent":
+		taskID := inputString(m, "taskId", "task_id", "id")
 		if taskID == "" {
 			return []string{"Read task output"}
 		}
 		return []string{"Read task output " + MarkdownInlineCode(taskID)}
-	case "SendMessage":
-		recipient := inputString(m, "recipient", "owner")
+	case "sendmessage", "send_message", "send_input":
+		recipient := inputString(m, "recipient", "Recipient", "owner", "id")
 		if recipient == "" {
 			return []string{"Send agent message"}
 		}
 		return []string{"Send message to " + MarkdownInlineCode(recipient)}
-	case "TeamCreate":
+	case "teamcreate":
 		team := inputString(m, "team_name", "team")
 		if team == "" {
 			return []string{"Create team"}
 		}
 		return []string{"Create team " + MarkdownInlineCode(team)}
-	case "TeamDelete":
+	case "teamdelete":
 		team := inputString(m, "team_name", "team")
 		if team == "" {
 			return []string{"Delete team"}
@@ -482,21 +604,21 @@ func buildTaskToolProgressLines(toolName string, input any) []string {
 
 func buildSkillToolProgressLines(toolName string, input any) []string {
 	m := ToolInputMap(input)
-	switch strings.TrimSpace(toolName) {
-	case "Skill":
-		name := inputString(m, "name", "skill", "query")
+	switch normalizeDynamicToolName(toolName) {
+	case "skill", "use_skill", "load_skill":
+		name := inputString(m, "name", "Name", "skill", "query")
 		if name == "" {
 			return []string{"Use skill"}
 		}
 		return []string{"Use skill " + MarkdownInlineCode(Truncate(name, 80))}
-	case "ToolSearch":
-		query := inputString(m, "query", "prompt")
+	case "toolsearch", "tool_search":
+		query := inputString(m, "query", "Query", "prompt")
 		if query == "" {
 			return []string{"Search tools"}
 		}
 		return []string{"Search tools: " + MarkdownInlineCode(Truncate(query, 100))}
-	case "MCPSearch":
-		query := inputString(m, "query", "prompt")
+	case "mcpsearch", "mcp_search":
+		query := inputString(m, "query", "Query", "prompt")
 		if query == "" {
 			return []string{"Search MCP tools"}
 		}

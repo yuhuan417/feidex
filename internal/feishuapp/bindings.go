@@ -82,6 +82,8 @@ type Bindings struct {
 	ClaudeFactory              func(config.ClaudeConfig) ClaudeCore
 	DSHFactory                 func(config.DSHConfig) DSHCore
 	DSHStatus                  DSHStatusService
+	AGYFactory                 func(config.AGYConfig) AGYCore
+	AGYStatus                  AGYStatusService
 	BackendMaintenance         map[string]*backendmaintenance.Service
 	MaintenanceRunners         map[string]maintenance.OperationRunner
 	RoutingConfiguration       compositionkit.RoutingConfiguration

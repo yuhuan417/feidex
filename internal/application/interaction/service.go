@@ -34,7 +34,7 @@ func (s Service) FinalizeReply(id string) (*interaction.Request, error) {
 	var changed bool
 	request, err := s.Deps.Repository.UpdateRequest(id, func(r interaction.Request) interaction.Request {
 		backend := strings.TrimSpace(r.Backend)
-		local = strings.EqualFold(backend, "claude") || strings.EqualFold(backend, "dsh") || !interaction.IsServerResolvedPendingKind(r.Kind)
+		local = strings.EqualFold(backend, "claude") || strings.EqualFold(backend, "dsh") || strings.EqualFold(backend, "agy") || !interaction.IsServerResolvedPendingKind(r.Kind)
 		if local {
 			next, didChange := r.Resolved()
 			changed = didChange

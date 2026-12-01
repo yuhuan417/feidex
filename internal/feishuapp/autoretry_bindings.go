@@ -75,7 +75,19 @@ type AutoRetryPortInputs struct {
 func AutoRetryPorts(inputs AutoRetryPortInputs) retry.Dependencies {
 	configView := frontendConfigView{cfg: inputs.Config, mu: inputs.ConfigMu}
 	return retry.Dependencies{
-		Context: inputs.Context, Tracker: inputs.Tracker, Repository: inputs.Repository, Live: inputs.Live,
+		Context: inputs.Context,
+		Backend: func() string {
+			if inputs.Presenter.Settings != nil {
+				if backend := inputs.Presenter.Settings().Backend; backend != "" {
+					return backend
+				}
+			}
+			if inputs.RuntimeOwner != nil {
+				return inputs.RuntimeOwner.Backend()
+			}
+			return ""
+		},
+		Tracker: inputs.Tracker, Repository: inputs.Repository, Live: inputs.Live,
 		Enabled:     inputs.Enabled,
 		SaveEnabled: inputs.SaveEnabled,
 		Recovering: func() bool {

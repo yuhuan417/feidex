@@ -445,6 +445,91 @@ func RenderDSHThreadsCard(sessionKey string, sess *conversation.Session, ws *con
 	}), nil
 }
 
+// RenderAGYThreadsCard renders the AGY session management card.
+func RenderAGYThreadsCard(sessionKey string, sess *conversation.Session, ws *config.Workspace, backend string, cfg config.AGYConfig, items []conversation.ThreadEntry, includeAll bool) (map[string]any, error) {
+	conversation.SortThreadsByUpdated(items)
+	workspaceID := "-"
+	if ws != nil {
+		workspaceID = firstNonEmpty(strings.TrimSpace(ws.ID), workspaceID)
+	}
+	currentLabel := "-"
+	currentThreadID := "-"
+	workspacePermission := "-"
+	sessionPermission := "跟随工作区"
+	effectivePermission := "-"
+	if sess != nil {
+		currentLabel = currentThreadLabel(sess)
+		if strings.TrimSpace(sess.ActiveThreadID) != "" {
+			currentThreadID = strings.TrimSpace(sess.ActiveThreadID)
+		}
+	}
+	if ws != nil {
+		wsPerm := firstNonEmpty(strings.TrimSpace(ws.AGYPermissionMode), strings.TrimSpace(cfg.PermissionMode), "default")
+		workspacePermission = "`" + wsPerm + "`"
+		effPerm := wsPerm
+		if sess != nil && strings.TrimSpace(sess.ActiveClaudePermissionMode) != "" {
+			effPerm = strings.TrimSpace(sess.ActiveClaudePermissionMode)
+		}
+		effectivePermission = "`" + effPerm + "`"
+	}
+	if sess != nil && strings.TrimSpace(sess.ActiveClaudePermissionMode) != "" {
+		sessionPermission = "`" + strings.TrimSpace(sess.ActiveClaudePermissionMode) + "`"
+	}
+	scopeLabel := "当前工作区"
+	if includeAll {
+		scopeLabel = "全部 AGY 会话"
+	}
+	lines := []string{
+		"current backend: `agy`",
+		"当前会话: " + currentLabel,
+		"session_id: `" + currentThreadID + "`",
+		"工作区: `" + workspaceID + "`",
+		"工作区默认权限: " + workspacePermission,
+		"会话覆盖权限: " + sessionPermission,
+		"生效权限: " + effectivePermission,
+		"列表范围: " + scopeLabel,
+		fmt.Sprintf("列表数量: `%d`", len(items)),
+	}
+	if len(items) == 0 {
+		lines = append(lines, "", "当前暂无可切换的 AGY 会话。")
+	} else {
+		lines = append(lines, "", "从下拉菜单选择本机 Antigravity 历史会话进行切换。")
+	}
+	hasActiveSession := sess != nil && strings.TrimSpace(sess.ActiveThreadID) != ""
+	buttons := []feishu.Button{
+		{
+			Text: commandLabel("新建会话", "/session new"),
+			Type: "default",
+			Value: map[string]any{
+				"action":        "thread.new.start",
+				"session_key":   sessionKey,
+				"parent_action": "menu.thread",
+			},
+		},
+	}
+	if hasActiveSession {
+		buttons = append(buttons,
+			feishu.Button{
+				Text: submenuCommandLabel("会话权限", "/session permissions"),
+				Type: "default",
+				Value: map[string]any{
+					"action":      "thread.permission_mode.menu",
+					"session_key": sessionKey,
+				},
+			},
+		)
+	}
+	return BuildConversationThreadsCard(sessionKey, ConversationThreadsCardView{
+		Title:          "会话管理",
+		Backend:        backend,
+		BodyLines:      lines,
+		Buttons:        buttons,
+		Items:          items,
+		ActiveThreadID: currentThreadID,
+		IncludeAll:     includeAll,
+	}), nil
+}
+
 func primaryConversationMenuLabel(backend string) string {
 	return backendcaps.ForKind(backend).Conversation.MenuLabel
 }

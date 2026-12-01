@@ -683,6 +683,18 @@ func (s UsageService) RenderDSHUsageBody(sess *conversation.Session) string {
 	return body
 }
 
+// RenderAGYUsageBody renders the AGY usage body.
+func (s UsageService) RenderAGYUsageBody(sess *conversation.Session) string {
+	if sess == nil || strings.TrimSpace(sess.ActiveThreadID) == "" {
+		return s.app.DebugPrimaryConversationMissingLabel("agy") + "。"
+	}
+	body := "当前会话暂无 AGY usage 数据。"
+	if usage, ok := NewUsageService(s.app).CurrentClaudeThreadUsage(sess.ActiveThreadID); ok {
+		body = RenderClaudeThreadUsageCardBody(s.app.DebugCurrentThreadLabel(sess), sess.ActiveThreadID, usage)
+	}
+	return body
+}
+
 // RenderCodexUsageBody renders the Codex usage body.
 func (s UsageService) RenderCodexUsageBody(sess *conversation.Session) string {
 	if sess == nil || strings.TrimSpace(sess.ActiveThreadID) == "" {

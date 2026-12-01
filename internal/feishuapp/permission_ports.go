@@ -12,6 +12,7 @@ type permissionRuntimePort struct {
 	backend func() string
 	core    func() ClaudeCore
 	dsh     func() DSHCore
+	agy     func() AGYCore
 }
 
 type permissionTasksPort struct {
@@ -26,12 +27,18 @@ type permissionFailurePort struct {
 	runner     frontendruntime.EffectRunner
 }
 
-func PermissionRuntime(backend func() string, core func() ClaudeCore, dsh ...func() DSHCore) threadsettings.PermissionRuntime {
+func PermissionRuntime(backend func() string, core func() ClaudeCore, extra ...any) threadsettings.PermissionRuntime {
 	var dshFn func() DSHCore
-	if len(dsh) > 0 {
-		dshFn = dsh[0]
+	var agyFn func() AGYCore
+	for _, opt := range extra {
+		switch fn := opt.(type) {
+		case func() DSHCore:
+			dshFn = fn
+		case func() AGYCore:
+			agyFn = fn
+		}
 	}
-	return permissionRuntimePort{backend: backend, core: core, dsh: dshFn}
+	return permissionRuntimePort{backend: backend, core: core, dsh: dshFn, agy: agyFn}
 }
 
 func PermissionTasks(lifecycle *frontendruntime.FrontendRuntime, actors *frontendruntime.SessionActors, runAsync func(func())) threadsettings.PermissionTasks {
@@ -61,6 +68,15 @@ func (p permissionRuntimePort) ApplyPermission(ctx context.Context, key, mode st
 			return nil
 		}
 		core := p.dsh()
+		if core == nil {
+			return nil
+		}
+		return core.SetPermissionMode(ctx, key, mode)
+	case domainbackend.BackendAGY:
+		if p.agy == nil {
+			return nil
+		}
+		core := p.agy()
 		if core == nil {
 			return nil
 		}

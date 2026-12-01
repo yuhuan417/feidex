@@ -95,6 +95,83 @@ func TestStartNextSubmissionAsyncCoalescesConcurrentStarts(t *testing.T) {
 	wg.Wait()
 }
 
+func TestStartNextSubmissionSkipsFinalizedAndDiscardedQueueEntries(t *testing.T) {
+	store, err := state.Open(t.TempDir() + "/state.json")
+	if err != nil {
+		t.Fatalf("Open(store) error = %v", err)
+	}
+	sessionKey := "sess-skip"
+	if err := store.UpsertSession(&conversation.Session{
+		Key:         sessionKey,
+		WorkspaceID: "default",
+		Status:      conversation.SessionStatusQueued.String(),
+		Queue:       []string{"sub-discarded", "sub-valid"},
+	}); err != nil {
+		t.Fatalf("UpsertSession() error = %v", err)
+	}
+	if _, err := store.CreateSubmission(&domainsubmission.Submission{
+		ID:          "sub-discarded",
+		SessionKey:  sessionKey,
+		WorkspaceID: "default",
+		Status:      domainsubmission.SubmissionStatusDiscarded.String(),
+		Finalized:   true,
+	}); err != nil {
+		t.Fatalf("CreateSubmission(discarded) error = %v", err)
+	}
+	if _, err := store.CreateSubmission(&domainsubmission.Submission{
+		ID:          "sub-valid",
+		SessionKey:  sessionKey,
+		WorkspaceID: "default",
+		InputText:   "valid work",
+		Status:      domainsubmission.SubmissionStatusQueued.String(),
+	}); err != nil {
+		t.Fatalf("CreateSubmission(valid) error = %v", err)
+	}
+
+	var startedSubID string
+	svc := appsubmission.NewSubmissionQueueService(appsubmission.Dependencies{
+		AppState: &concurrentStartTestState{store: store},
+		StartConversation: func(context.Context, *config.Workspace, *conversation.Session, *domainsubmission.Submission, string) (appsubmission.ConversationStarted, error) {
+			return appsubmission.ConversationStarted{ID: "thread-skip-1"}, nil
+		},
+		StartSubmissionTurn: func(_ context.Context, _, _ string, sub *domainsubmission.Submission, _, _, _, _, _, _, _ string) (string, error) {
+			startedSubID = sub.ID
+			return "turn-skip-1", nil
+		},
+		ModelSettings:                  applicationmodelconfig.SnapshotService{Repository: configadapter.ModelSourceRepository{Config: config.Default()}},
+		LiveThread:                     concurrencyLive{},
+		RuntimeState:                   concurrencyRuntime{Tracker: turnbinding.NewTracker(store.GetSubmission)},
+		RuntimeMaintenance:             pendingQueueTestRuntimeMaintenance{store: store},
+		MarkSubmissionRunningReactions: func(*domainsubmission.Submission) {},
+		IsReviewSubmission:             func(*domainsubmission.Submission) bool { return false },
+		ReplyContinuation:              concurrencyLinks{},
+		TurnStream:                     concurrencyStream{},
+		Workspace:                      func(id string) *config.Workspace { return &config.Workspace{ID: id, Cwd: "."} },
+		DefaultWorkspaceID:             func() string { return "default" },
+		ConfiguredInflightMode:         func() appsubmission.QueueInflightMode { return appsubmission.InflightSingle },
+		InflightAllowsAdditional:       func(appsubmission.QueueInflightMode) bool { return false },
+		TryBeginStart:                  func(string) bool { return true },
+		FinishStart:                    func(string) bool { return false },
+		RunSessionAsync:                func(_ string, fn func()) { fn() },
+		LogSessionState:                func(string, string, *conversation.Session) {},
+		AutoRetry:                      concurrentStartNoopAutoRetry{},
+	})
+
+	if err := svc.StartNextSubmissionWithFailureNotice(sessionKey, false); err != nil {
+		t.Fatalf("StartNextSubmissionWithFailureNotice() error = %v", err)
+	}
+	if startedSubID != "sub-valid" {
+		t.Fatalf("started submission = %q, want %q", startedSubID, "sub-valid")
+	}
+	if got := store.GetSubmission("sub-discarded"); got != nil {
+		t.Fatalf("discarded submission should be cleaned up, got %+v", got)
+	}
+	sess := store.GetSession(sessionKey)
+	if sess == nil || sess.ActiveTurnID != "turn-skip-1" || len(sess.Queue) != 0 {
+		t.Fatalf("unexpected session state after skipping finalized entry: %+v", sess)
+	}
+}
+
 type concurrentStartTestApp struct {
 	state   concurrentStartTestState
 	backend *concurrentStartBackend

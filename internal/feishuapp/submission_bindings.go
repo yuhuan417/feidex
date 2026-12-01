@@ -305,7 +305,7 @@ func SubmissionPorts(inputs SubmissionPortInputs) appsubmission.Dependencies {
 			if fn == nil {
 				return
 			}
-			runtimeOwner.Lifecycle.Run(func() { runtimeOwner.SessionActors.Run("session:"+strings.TrimSpace(sessionKey), fn) }, inputs.AsyncRunner)
+			runtimeOwner.Lifecycle.Run(func() { runSessionOnActor(runtimeOwner.SessionActors, sessionKey, fn) }, inputs.AsyncRunner)
 		},
 		TryBeginStart: func(sessionKey string) bool {
 			return inputs.Starts.TryBegin(sessionKey)
@@ -346,6 +346,9 @@ func SubmissionPorts(inputs SubmissionPortInputs) appsubmission.Dependencies {
 		},
 		DSHClient: func() appsubmission.QueueDSHClient {
 			return runtime.currentDSHCore()
+		},
+		AGYClient: func() appsubmission.QueueAGYClient {
+			return runtime.currentAGYCore()
 		},
 		AgentBinding: func(chatType, chatID string) *state.AgentBinding {
 			return agentBindingForChat(stateStore, chatType, chatID)

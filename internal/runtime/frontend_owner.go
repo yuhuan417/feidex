@@ -39,6 +39,7 @@ type FrontendOwner struct {
 	clientsMu      sync.RWMutex
 	claude         ClaudeCore
 	dsh            DSHCore
+	agy            AGYCore
 	backend        string
 	trafficMu      sync.Mutex
 	messageTraffic int
@@ -50,7 +51,7 @@ func (o *FrontendOwner) Shutdown(ctx context.Context, stopTransport func()) erro
 		o.Announcements.Stop()
 	}
 	stopTransport()
-	backendErr := (&BackendHandle{Backend: o.Backend(), Codex: o.CodexClient(), Claude: o.ClaudeCore(), DSH: o.DSHCore()}).Close()
+	backendErr := (&BackendHandle{Backend: o.Backend(), Codex: o.CodexClient(), Claude: o.ClaudeCore(), DSH: o.DSHCore(), AGY: o.AGYCore()}).Close()
 	var mcpErr error
 	if o.MCP != nil {
 		mcpErr = o.MCP.Stop(ctx)
@@ -68,16 +69,21 @@ func (o *FrontendOwner) Shutdown(ctx context.Context, stopTransport func()) erro
 // one construction path shared by production and tests.
 func NewFrontendOwner() *FrontendOwner {
 	return &FrontendOwner{
-		WorkspaceCloneOps:   workspace.NewCloneTracker(),
-		PendingSkills:       skill.NewTracker(),
-		MaintenanceTrackers: TrackerMap{BackendKeyCodex: NewMaintenanceTracker(), BackendKeyClaude: NewMaintenanceTracker(), BackendKeyDSH: NewMaintenanceTracker()},
-		SessionActors:       NewSessionActors(),
-		LiveThreads:         NewLiveThreads(),
-		AutoRetries:         appautoretry.NewTracker(ScheduleDelayedTask),
-		CodexRecovery:       appcodexruntime.NewRecoveryState(),
-		SubmissionStarts:    &SubmissionStarts{},
-		EffectDeduper:       NewMemoryEffectDeduper(),
-		InboundDeduper:      NewInboundDeduper(),
+		WorkspaceCloneOps: workspace.NewCloneTracker(),
+		PendingSkills:     skill.NewTracker(),
+		MaintenanceTrackers: TrackerMap{
+			BackendKeyCodex:  NewMaintenanceTracker(),
+			BackendKeyClaude: NewMaintenanceTracker(),
+			BackendKeyDSH:    NewMaintenanceTracker(),
+			BackendKeyAGY:    NewMaintenanceTracker(),
+		},
+		SessionActors:    NewSessionActors(),
+		LiveThreads:      NewLiveThreads(),
+		AutoRetries:      appautoretry.NewTracker(ScheduleDelayedTask),
+		CodexRecovery:    appcodexruntime.NewRecoveryState(),
+		SubmissionStarts: &SubmissionStarts{},
+		EffectDeduper:    NewMemoryEffectDeduper(),
+		InboundDeduper:   NewInboundDeduper(),
 	}
 }
 
@@ -149,6 +155,24 @@ func (o *FrontendOwner) SetDSHCore(core DSHCore) {
 	}
 	o.clientsMu.Lock()
 	o.dsh = core
+	o.clientsMu.Unlock()
+}
+
+func (o *FrontendOwner) AGYCore() AGYCore {
+	if o == nil {
+		return nil
+	}
+	o.clientsMu.RLock()
+	defer o.clientsMu.RUnlock()
+	return o.agy
+}
+
+func (o *FrontendOwner) SetAGYCore(core AGYCore) {
+	if o == nil {
+		return
+	}
+	o.clientsMu.Lock()
+	o.agy = core
 	o.clientsMu.Unlock()
 }
 

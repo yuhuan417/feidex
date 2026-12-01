@@ -121,6 +121,8 @@ func ProfileField(profile *BotProfile, setting Setting, backend string) *string 
 			return &profile.ClaudeModel
 		case modelconfig.BackendDSH:
 			return &profile.DSHModel
+		case modelconfig.BackendAGY:
+			return &profile.AGYModel
 		default:
 			return &profile.Model
 		}
@@ -145,7 +147,7 @@ func ProfileField(profile *BotProfile, setting Setting, backend string) *string 
 		switch backend {
 		case modelconfig.BackendClaude:
 			return &profile.ClaudeSubagentModel
-		case modelconfig.BackendDSH:
+		case modelconfig.BackendDSH, modelconfig.BackendAGY:
 			return nil
 		default:
 			return &profile.SubagentModel
@@ -171,10 +173,14 @@ func ProfileField(profile *BotProfile, setting Setting, backend string) *string 
 	case MultiAgent:
 		return &profile.MultiAgentMode
 	case Permissions:
-		if backend == modelconfig.BackendDSH {
+		switch backend {
+		case modelconfig.BackendDSH:
 			return &profile.DSHPermissionMode
+		case modelconfig.BackendAGY:
+			return &profile.AGYPermissionMode
+		default:
+			return &profile.ClaudePermissionMode
 		}
-		return &profile.ClaudePermissionMode
 	}
 	return nil
 }
@@ -200,6 +206,8 @@ func GlobalField(values *modelconfig.GlobalValues, setting Setting, backend stri
 			return &values.ClaudeModel
 		case modelconfig.BackendDSH:
 			return &values.DSHModel
+		case modelconfig.BackendAGY:
+			return &values.AGYModel
 		default:
 			return &values.Model
 		}
@@ -209,6 +217,8 @@ func GlobalField(values *modelconfig.GlobalValues, setting Setting, backend stri
 			return &values.ClaudeEffort
 		case modelconfig.BackendDSH:
 			return &values.DSHEffort
+		case modelconfig.BackendAGY:
+			return &values.AGYEffort
 		default:
 			return &values.Effort
 		}
@@ -231,7 +241,7 @@ func GlobalField(values *modelconfig.GlobalValues, setting Setting, backend stri
 		switch backend {
 		case modelconfig.BackendClaude:
 			return &values.ClaudeSubagent
-		case modelconfig.BackendDSH:
+		case modelconfig.BackendDSH, modelconfig.BackendAGY:
 			return nil
 		default:
 			return &values.SubagentModel

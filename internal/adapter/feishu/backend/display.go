@@ -12,6 +12,8 @@ func BackendDisplayName(backend string) string {
 		return "Claude"
 	case "dsh":
 		return "DSH"
+	case "agy":
+		return "AGY"
 	default:
 		return "未设置"
 	}

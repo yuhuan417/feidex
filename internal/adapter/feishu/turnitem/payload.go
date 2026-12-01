@@ -354,7 +354,19 @@ func SummarizeToolInputLines(input any, workspaceCwd string) []string {
 }
 
 func SummarizeTodoInputLines(input map[string]any) []string {
+	label := "todos"
 	rawTodos, ok := input["todos"]
+	if !ok {
+		if rawSteps, hasSteps := input["steps"]; hasSteps {
+			rawTodos = rawSteps
+			label = "steps"
+			ok = true
+		} else if rawPlan, hasPlan := input["plan"]; hasPlan {
+			rawTodos = rawPlan
+			label = "plan"
+			ok = true
+		}
+	}
 	if !ok {
 		return nil
 	}
@@ -362,12 +374,13 @@ func SummarizeTodoInputLines(input map[string]any) []string {
 	if len(items) == 0 {
 		return nil
 	}
-	lines := []string{fmt.Sprintf("- todos: %d", len(items))}
+	lines := []string{fmt.Sprintf("- %s: %d", label, len(items))}
 	for _, raw := range items {
 		todo, _ := raw.(map[string]any)
 		content := strings.TrimSpace(FirstNonEmpty(
 			StringValue(todo["content"]),
 			StringValue(todo["title"]),
+			StringValue(todo["step"]),
 			StringValue(todo["activeForm"]),
 		))
 		if content == "" {

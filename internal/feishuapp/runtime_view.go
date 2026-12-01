@@ -79,3 +79,17 @@ func (v runtimeView) setDSHCore(core DSHCore) {
 	}
 	v.owner.SetDSHCore(core)
 }
+
+func (v runtimeView) currentAGYCore() AGYCore {
+	if v.owner == nil {
+		return nil
+	}
+	return v.owner.AGYCore()
+}
+
+func (v runtimeView) setAGYCore(core AGYCore) {
+	if v.owner == nil {
+		return
+	}
+	v.owner.SetAGYCore(core)
+}

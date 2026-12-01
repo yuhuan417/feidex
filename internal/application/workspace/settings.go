@@ -30,12 +30,22 @@ func (s SettingsService) Set(key, id string, setting routing.Setting, raw string
 	return s.Repository.UpdateSettings(key, id, func(revision *SettingsRevision) error {
 		value := strings.TrimSpace(raw)
 		if setting == routing.Permissions {
-			if revision.Backend == "dsh" {
+			switch revision.Backend {
+			case "dsh":
 				switch strings.ToLower(value) {
 				case "inherit", "follow", "clear", "unset", "default":
 					value = ""
 				}
-			} else {
+			case "agy":
+				switch strings.ToLower(value) {
+				case "inherit", "follow", "clear", "unset":
+					value = ""
+				case "", "default", "accept-edits", "auto", "plan":
+					value = strings.ToLower(value)
+				default:
+					return fmt.Errorf("不支持的 AGY 权限模式（可选 default / accept-edits / auto / plan）")
+				}
+			default:
 				switch value {
 				case "inherit", "follow", "clear", "unset":
 					value = ""
@@ -82,9 +92,12 @@ func (s SettingsService) Set(key, id string, setting routing.Setting, raw string
 		case routing.MultiAgent:
 			ws.MultiAgentMode = value
 		case routing.Permissions:
-			if revision.Backend == "dsh" {
+			switch revision.Backend {
+			case "dsh":
 				ws.DSHPermissionMode = value
-			} else {
+			case "agy":
+				ws.AGYPermissionMode = value
+			default:
 				ws.ClaudePermissionMode = value
 			}
 		}
@@ -101,9 +114,12 @@ func (s SettingsService) Set(key, id string, setting routing.Setting, raw string
 			case routing.MultiAgent:
 				p.MultiAgentMode = value
 			case routing.Permissions:
-				if revision.Backend == "dsh" {
+				switch revision.Backend {
+				case "dsh":
 					p.DSHPermissionMode = value
-				} else {
+				case "agy":
+					p.AGYPermissionMode = value
+				default:
 					p.ClaudePermissionMode = value
 				}
 			}

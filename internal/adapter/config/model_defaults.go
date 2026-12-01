@@ -65,6 +65,7 @@ func globalModelValues(cfg *fileconfig.Config) domain.GlobalValues {
 		ReviewModel: cfg.Codex.ReviewModel, SubagentModel: cfg.Codex.SubagentModel, SubagentEffort: cfg.Codex.SubagentReasoningEffort,
 		ClaudeModel: cfg.Claude.Model, ClaudeEffort: cfg.Claude.Effort, ClaudeSmallModel: cfg.Claude.SmallModel, ClaudeSubagent: cfg.Claude.SubagentModel,
 		DSHModel: cfg.DSH.Model, DSHEffort: cfg.DSH.ReasoningEffort,
+		AGYModel: cfg.AGY.Model, AGYEffort: cfg.AGY.ReasoningEffort,
 	}
 }
 func applyGlobalModelValues(cfg *fileconfig.Config, v domain.GlobalValues) {
@@ -73,4 +74,5 @@ func applyGlobalModelValues(cfg *fileconfig.Config, v domain.GlobalValues) {
 	cfg.Codex.ReviewModel, cfg.Codex.SubagentModel, cfg.Codex.SubagentReasoningEffort = v.ReviewModel, v.SubagentModel, v.SubagentEffort
 	cfg.Claude.Model, cfg.Claude.Effort, cfg.Claude.SmallModel, cfg.Claude.SubagentModel = v.ClaudeModel, v.ClaudeEffort, v.ClaudeSmallModel, v.ClaudeSubagent
 	cfg.DSH.Model, cfg.DSH.ReasoningEffort = v.DSHModel, v.DSHEffort
+	cfg.AGY.Model, cfg.AGY.ReasoningEffort = v.AGYModel, v.AGYEffort
 }

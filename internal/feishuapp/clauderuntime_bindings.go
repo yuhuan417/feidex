@@ -135,11 +135,9 @@ func ClaudeRuntimePorts(inputs ClaudeRuntimePortInputs) appclauderuntime.Deps {
 				})
 			},
 			CancelBackgroundWorkflow: func(sessionKey, threadID, submissionID string) {
-				runSessionOnActor(sessionActors, sessionKey, func() {
-					if inputs.Submissions != nil {
-						inputs.Submissions.CancelClaudeBackgroundWorkflow(sessionKey, threadID, submissionID)
-					}
-				})
+				if inputs.Submissions != nil {
+					inputs.Submissions.CancelClaudeBackgroundWorkflow(sessionKey, threadID, submissionID)
+				}
 			},
 			FailClaudeSessionWork: func(sessionKey, threadID string, err error) {
 				runSessionOnActor(sessionActors, sessionKey, func() {

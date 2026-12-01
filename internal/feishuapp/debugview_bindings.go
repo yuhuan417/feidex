@@ -119,13 +119,15 @@ type debugConversationBackendAdapter struct {
 
 func (a debugConversationBackendAdapter) RenderUsageBody(sess *conversation.Session) string {
 	backend := a.backend()
-	if backend == domainbackend.BackendClaude || backend == domainbackend.BackendDSH {
+	if backend == domainbackend.BackendClaude || backend == domainbackend.BackendDSH || backend == domainbackend.BackendAGY {
 		if sess == nil || strings.TrimSpace(sess.ActiveThreadID) == "" {
 			return a.missingLabel(backend) + "。"
 		}
 		noun := "Claude"
 		if backend == domainbackend.BackendDSH {
 			noun = "DSH"
+		} else if backend == domainbackend.BackendAGY {
+			noun = "AGY"
 		}
 		body := "当前会话暂无 " + noun + " usage 数据。"
 		if a.runtimeState.tracker != nil {

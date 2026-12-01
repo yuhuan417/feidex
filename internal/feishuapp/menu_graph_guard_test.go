@@ -323,7 +323,7 @@ func TestMenuGraphGuard(t *testing.T) {
 	pageSeen := map[string]bool{}
 
 	for _, chatType := range []string{"group", "p2p"} {
-		for _, backend := range []string{domainbackend.BackendCodex, domainbackend.BackendClaude, domainbackend.BackendDSH} {
+		for _, backend := range []string{domainbackend.BackendCodex, domainbackend.BackendClaude, domainbackend.BackendDSH, domainbackend.BackendAGY} {
 			a, ff, msg := newMenuGraphWalkApp(t, chatType, backend)
 			// Expected breadcrumb line -> owning nodes. The walk fixture may
 			// render through a runtime backend that differs from the config
@@ -332,7 +332,7 @@ func TestMenuGraphGuard(t *testing.T) {
 			// (an entry section and its page render the same card); a claim
 			// then counts for every matching node.
 			expectedBreadcrumbs := map[string][]string{}
-			for _, labelBackend := range []string{domainbackend.BackendCodex, domainbackend.BackendClaude, domainbackend.BackendDSH, ""} {
+			for _, labelBackend := range []string{domainbackend.BackendCodex, domainbackend.BackendClaude, domainbackend.BackendDSH, domainbackend.BackendAGY, ""} {
 				for action := range nodes {
 					line := cardBreadcrumbLine(map[string]any{"elements": []map[string]any{{"content": menuCardBodyForBackend(labelBackend, action, "")}}})
 					if line == "" {

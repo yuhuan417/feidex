@@ -14,7 +14,7 @@ import (
 )
 
 func RenderPage(sessionKey string, view historyapp.Page) map[string]any {
-	if view.Backend == backend.BackendClaude || view.Backend == backend.BackendDSH {
+	if view.Backend == backend.BackendClaude || view.Backend == backend.BackendDSH || view.Backend == backend.BackendAGY {
 		return renderClaudePage(sessionKey, view)
 	}
 	turns, page, start, end := view.Turns, view.Number, view.Start, view.End
@@ -88,7 +88,7 @@ func RenderPage(sessionKey string, view historyapp.Page) map[string]any {
 }
 
 func RenderDetail(sessionKey string, view historyapp.Detail) map[string]any {
-	if view.Backend == backend.BackendClaude || view.Backend == backend.BackendDSH {
+	if view.Backend == backend.BackendClaude || view.Backend == backend.BackendDSH || view.Backend == backend.BackendAGY {
 		return renderClaudeDetail(sessionKey, view)
 	}
 	turns, index, label := view.Turns, view.Index, view.Label

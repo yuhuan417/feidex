@@ -33,5 +33,12 @@ func (p modelDefaultsPublisher) PublishDefaults(backend string) {
 			p.configMu.RUnlock()
 			core.UpdateConfig(cfg)
 		}
+	case "agy":
+		if core := (runtimeView{owner: p.runtimeOwner}).currentAGYCore(); core != nil {
+			p.configMu.RLock()
+			cfg := p.cfg.AGY
+			p.configMu.RUnlock()
+			core.UpdateConfig(cfg)
+		}
 	}
 }

@@ -58,6 +58,7 @@ type Dependencies struct {
 	StartNextSubmissionFn        func(string) error
 	StartWorkspaceThreadFn       func(string, *conversation.Session, *config.Workspace) (*conversation.ThreadBinding, error)
 	ConfigureDSHPlanModeFn       func(ctx context.Context, sessionKey, option string) (bool, error)
+	ConfigureAGYPlanModeFn       func(ctx context.Context, sessionKey, option string) (bool, error)
 }
 
 type Outbound interface {
@@ -219,6 +220,20 @@ func CommandPlan(a Dependencies, msg *feishu.InboundMessage, args []string) erro
 		text := "当前会话已关闭 DSH `plan` mode。"
 		if enabled {
 			text = "当前会话已开启 DSH `plan` mode。"
+		}
+		return a.OutboundCapability().ReplyText(a.Context(), msg.MessageID, text, a.ReplyInThreadEnabled(msg.ChatType))
+	}
+	if domainbackend.NormalizeBackend(a.Backend()) == domainbackend.BackendAGY {
+		if a.ConfigureAGYPlanModeFn == nil {
+			return fmt.Errorf("AGY plan mode unavailable")
+		}
+		enabled, err := a.ConfigureAGYPlanModeFn(a.Context(), sessionKey, option)
+		if err != nil {
+			return err
+		}
+		text := "当前会话已关闭 AGY `plan` mode。"
+		if enabled {
+			text = "当前会话已开启 AGY `plan` mode。"
 		}
 		return a.OutboundCapability().ReplyText(a.Context(), msg.MessageID, text, a.ReplyInThreadEnabled(msg.ChatType))
 	}

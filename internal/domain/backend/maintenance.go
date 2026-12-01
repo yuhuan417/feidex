@@ -8,6 +8,7 @@ const (
 	KeyCodex  Key = "codex"
 	KeyClaude Key = "claude"
 	KeyDSH    Key = "dsh"
+	KeyAGY    Key = "agy"
 )
 
 type InstallProbe struct {

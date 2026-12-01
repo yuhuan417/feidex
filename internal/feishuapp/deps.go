@@ -19,6 +19,7 @@ import (
 type CodexClient = frontendclients.CodexClient
 type ClaudeCore = frontendclients.ClaudeCore
 type DSHCore = frontendclients.DSHCore
+type AGYCore = frontendclients.AGYCore
 type FeishuClient = feishutransport.Client
 
 type releaseClient interface {
@@ -43,6 +44,7 @@ var (
 	newCodexClient   = func(cfg config.CodexConfig) CodexClient { return codexrpc.New(cfg) }
 	newClaudeCore    func(func(config.ClaudeConfig) ClaudeCore, config.ClaudeConfig) ClaudeCore
 	newDSHCore       func(func(config.DSHConfig) DSHCore, config.DSHConfig) DSHCore
+	newAGYCore       func(func(config.AGYConfig) AGYCore, config.AGYConfig) AGYCore
 	newFeishuClient  = func(cfg config.FeishuConfig) FeishuClient { return feishu.New(cfg) }
 	newDaemonManager = daemon.NewManager
 	newReleaseClient = func() releaseClient {
@@ -64,6 +66,12 @@ func init() {
 		return factory(cfg)
 	}
 	newDSHCore = func(factory func(config.DSHConfig) DSHCore, cfg config.DSHConfig) DSHCore {
+		if factory == nil {
+			return nil
+		}
+		return factory(cfg)
+	}
+	newAGYCore = func(factory func(config.AGYConfig) AGYCore, cfg config.AGYConfig) AGYCore {
 		if factory == nil {
 			return nil
 		}

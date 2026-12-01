@@ -49,6 +49,30 @@ func (c skillsCatalog) ListSkills(ctx context.Context, cwd string, reload bool) 
 		}
 		return skillcatalog.SkillsListEntry{Cwd: cwd, Skills: skills}, nil
 	}
+	if c.runtime.owner != nil && c.runtime.owner.Backend() == domainbackend.BackendAGY {
+		core := c.runtime.currentAGYCore()
+		if core == nil {
+			return skillcatalog.SkillsListEntry{}, fmt.Errorf("AGY runtime unavailable")
+		}
+		items, err := core.SkillsList(ctx, "")
+		if err != nil {
+			return skillcatalog.SkillsListEntry{}, err
+		}
+		skills := make([]skillcatalog.SkillMetadata, 0, len(items))
+		for _, item := range items {
+			name := strings.TrimSpace(item.Name)
+			if name == "" {
+				continue
+			}
+			skills = append(skills, skillcatalog.SkillMetadata{
+				Name:             name,
+				Description:      strings.TrimSpace(item.Description),
+				ShortDescription: strings.TrimSpace(item.Description),
+				Enabled:          true,
+			})
+		}
+		return skillcatalog.SkillsListEntry{Cwd: cwd, Skills: skills}, nil
+	}
 	client, err := c.runtime.requireCodexClient()
 	if err != nil {
 		return skillcatalog.SkillsListEntry{}, err

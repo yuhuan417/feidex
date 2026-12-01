@@ -19,6 +19,8 @@ func (s *RenderService) RenderWorkspaceSettingsCard(key string, view workspaceap
 		title, noun, field = "配置默认权限", "Claude 权限模式", "mode"
 		if view.Backend == "dsh" {
 			noun = "DSH 权限模式"
+		} else if view.Backend == "agy" {
+			noun = "AGY 权限模式"
 		}
 	}
 	action := "workspace." + string(view.Setting) + ".set"

@@ -1,0 +1,304 @@
+package agyruntime
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"io"
+	"sync"
+	"testing"
+	"time"
+
+	"feidex/internal/adapter/feishu/turnitem"
+	"feidex/internal/agyrpc"
+	"feidex/internal/config"
+)
+
+type fakeTurnStream struct {
+	mu        sync.Mutex
+	completed []turnitem.ProtocolItem
+	errors    []string
+}
+
+func (f *fakeTurnStream) NoteTurnItemStarted(_, _ string, _ turnitem.ProtocolItem) {}
+func (f *fakeTurnStream) RecordTurnError(_, _, msg string) {
+	f.mu.Lock()
+	f.errors = append(f.errors, msg)
+	f.mu.Unlock()
+}
+func (f *fakeTurnStream) CompleteTurnItem(_ context.Context, _, _ string, item turnitem.ProtocolItem) {
+	f.mu.Lock()
+	f.completed = append(f.completed, item)
+	f.mu.Unlock()
+}
+
+func TestServiceSteerHandoffAskQuestionAndPermissionApproval(t *testing.T) {
+	c2sR, c2sW := io.Pipe()
+	s2cR, s2cW := io.Pipe()
+
+	var writeMu sync.Mutex
+	sendServer := func(v any) {
+		raw, _ := json.Marshal(v)
+		raw = append(raw, '\n')
+		writeMu.Lock()
+		_, _ = s2cW.Write(raw)
+		writeMu.Unlock()
+	}
+
+	permReplyCh := make(chan string, 1)
+	var firstPromptID any
+	var firstPromptMu sync.Mutex
+	firstPromptStarted := make(chan struct{}, 1)
+
+	go func() {
+		defer s2cW.Close()
+		scanner := bufio.NewScanner(c2sR)
+		for scanner.Scan() {
+			var msg map[string]any
+			if err := json.Unmarshal(scanner.Bytes(), &msg); err != nil {
+				continue
+			}
+			method, _ := msg["method"].(string)
+			id := msg["id"]
+			switch method {
+			case "initialize":
+				sendServer(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      id,
+					"result": map[string]any{
+						"protocolVersion": 1,
+						"agentInfo":       map[string]any{"name": "Antigravity ACP Server", "version": "1.5.21"},
+					},
+				})
+			case "session/new":
+				sendServer(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      id,
+					"result": map[string]any{
+						"sessionId": "agy-sess-1",
+						"configOptions": []map[string]any{
+							{"id": "model", "currentValue": "gemini-4-neon", "options": []map[string]any{{"value": "gemini-4-neon", "name": "Gemini 4 Neon"}}},
+							{"id": "thought_level", "currentValue": "high", "options": []map[string]any{{"value": "low"}, {"value": "high"}}},
+							{"id": "mode", "currentValue": "default", "options": []map[string]any{{"value": "default"}, {"value": "plan"}}},
+						},
+					},
+				})
+			case "session/prompt":
+				params, _ := msg["params"].(map[string]any)
+				promptList, _ := params["prompt"].([]any)
+				text := ""
+				if len(promptList) > 0 {
+					if blk, ok := promptList[0].(map[string]any); ok {
+						text, _ = blk["text"].(string)
+					}
+				}
+				switch text {
+				case "start-long":
+					firstPromptMu.Lock()
+					firstPromptID = id
+					firstPromptMu.Unlock()
+					// Request permission before continuing
+					sendServer(map[string]any{
+						"jsonrpc": "2.0",
+						"id":      500,
+						"method":  "session/request_permission",
+						"params": map[string]any{
+							"sessionId": "agy-sess-1",
+							"toolCall":  map[string]any{"toolCallId": "tc-1", "name": "run_command", "title": "sleep 3"},
+							"options": []map[string]any{
+								{"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+								{"optionId": "deny", "name": "Deny", "kind": "reject_once"},
+							},
+						},
+					})
+					firstPromptStarted <- struct{}{}
+				case "steer-now":
+					// Mimic real agy acp steer handoff: resolve first prompt immediately,
+					// then finish steered prompt with steered reply.
+					firstPromptMu.Lock()
+					oldID := firstPromptID
+					firstPromptMu.Unlock()
+					sendServer(map[string]any{"jsonrpc": "2.0", "id": oldID, "result": map[string]any{"stopReason": "end_turn"}})
+					go func(steerID any) {
+						<-permReplyCh
+						sendServer(map[string]any{
+							"jsonrpc": "2.0",
+							"method":  "session/update",
+							"params": map[string]any{
+								"sessionId": "agy-sess-1",
+								"update":    map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "STEERED_OK"}},
+							},
+						})
+						sendServer(map[string]any{"jsonrpc": "2.0", "id": steerID, "result": map[string]any{"stopReason": "end_turn"}})
+					}(id)
+				case "ask-me":
+					sendServer(map[string]any{
+						"jsonrpc": "2.0",
+						"method":  "session/update",
+						"params": map[string]any{
+							"sessionId": "agy-sess-1",
+							"update": map[string]any{
+								"sessionUpdate": "tool_call_update",
+								"toolCallId":    "ask-1",
+								"name":          "ask_question",
+								"status":        "pending",
+								"args": map[string]any{
+									"questions": []map[string]any{
+										{"question": "Pick color", "options": []string{"Red", "Blue"}, "is_multi_select": false},
+									},
+								},
+							},
+						},
+					})
+					sendServer(map[string]any{"jsonrpc": "2.0", "id": id, "result": map[string]any{"stopReason": "end_turn"}})
+				case "Blue":
+					sendServer(map[string]any{
+						"jsonrpc": "2.0",
+						"method":  "session/update",
+						"params": map[string]any{
+							"sessionId": "agy-sess-1",
+							"update":    map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "CHOSEN:Blue"}},
+						},
+					})
+					sendServer(map[string]any{"jsonrpc": "2.0", "id": id, "result": map[string]any{"stopReason": "end_turn"}})
+				}
+			default:
+				if id != nil && method == "" {
+					if res, ok := msg["result"].(map[string]any); ok {
+						if outcome, ok := res["outcome"].(map[string]any); ok {
+							if opt, ok := outcome["optionId"].(string); ok {
+								permReplyCh <- opt
+							}
+						}
+					}
+				}
+			}
+		}
+	}()
+
+	turnFinished := make(chan string, 4)
+	steerFinished := make(chan string, 2)
+	approvalDelivered := make(chan string, 2)
+	questionDelivered := make(chan string, 2)
+	stream := &fakeTurnStream{}
+
+	svc := NewService(Deps{
+		Cfg: config.Default().AGY,
+		ClientFactory: func(ctx context.Context, opts agyrpc.ClientOptions) (*agyrpc.Client, error) {
+			return agyrpc.NewClientFromStreams(ctx, c2sW, s2cR, func() error {
+				_ = c2sW.Close()
+				_ = c2sR.Close()
+				return nil
+			}, opts)
+		},
+		Lifecycle: LifecycleDeps{
+			FinishTurn: func(_, turnID, status string) {
+				turnFinished <- turnID + ":" + status
+			},
+			FinishSteerSubmission: func(subID, status string) {
+				steerFinished <- subID + ":" + status
+			},
+		},
+		TurnStream: stream,
+		Interactive: InteractiveDeps{
+			DeliverApproval: func(_ context.Context, _, _, _, reqID string, _ agyrpc.PermissionRequestParams) {
+				approvalDelivered <- reqID
+			},
+			DeliverUserQuestion: func(_ context.Context, _, _, _, reqID string, _ agyrpc.AskQuestionInput) {
+				questionDelivered <- reqID
+			},
+		},
+	})
+	defer svc.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	sid, err := svc.EnsureSession(ctx, "chat-1", &config.Workspace{ID: "default", Cwd: "/tmp"}, "", "")
+	if err != nil {
+		t.Fatalf("EnsureSession() error = %v", err)
+	}
+	if sid != "agy-sess-1" {
+		t.Fatalf("sessionID = %q, want agy-sess-1", sid)
+	}
+
+	// 1. Start turn, trigger approval, send mid-turn steer, approve permission -> single turn finishes with STEERED_OK.
+	if err := svc.StartTurn(ctx, "chat-1", sid, "turn-1", "start-long", nil); err != nil {
+		t.Fatalf("StartTurn() error = %v", err)
+	}
+	<-firstPromptStarted
+	permReqID := <-approvalDelivered
+
+	if err := svc.StartSteerTurn(ctx, "chat-1", sid, "turn-1", "steer-now", "sub-steer-1", nil); err != nil {
+		t.Fatalf("StartSteerTurn() error = %v", err)
+	}
+	// Ensure first prompt handoff does NOT prematurely finish turn-1
+	select {
+	case got := <-turnFinished:
+		t.Fatalf("turn finished prematurely on steer handoff: %s", got)
+	case <-time.After(80 * time.Millisecond):
+	}
+
+	if err := svc.ResolveApproval(permReqID, "approval.command.accept"); err != nil {
+		t.Fatalf("ResolveApproval() error = %v", err)
+	}
+	if got := <-turnFinished; got != "turn-1:completed" {
+		t.Fatalf("turnFinished = %q, want turn-1:completed", got)
+	}
+	if got := <-steerFinished; got != "sub-steer-1:completed" {
+		t.Fatalf("steerFinished = %q, want sub-steer-1:completed", got)
+	}
+
+	// 2. Ask question pauses turn without completing until ResolveUserInput sends "Blue".
+	if err := svc.StartTurn(ctx, "chat-1", sid, "turn-2", "ask-me", nil); err != nil {
+		t.Fatalf("StartTurn(ask-me) error = %v", err)
+	}
+	askReqID := <-questionDelivered
+	select {
+	case got := <-turnFinished:
+		t.Fatalf("turn-2 finished prematurely while ask_question pending: %s", got)
+	case <-time.After(80 * time.Millisecond):
+	}
+	if err := svc.ResolveUserInput(askReqID, map[string]string{"Pick color": "Blue"}); err != nil {
+		t.Fatalf("ResolveUserInput() error = %v", err)
+	}
+	if got := <-turnFinished; got != "turn-2:completed" {
+		t.Fatalf("turn-2 finished = %q, want turn-2:completed", got)
+	}
+}
+
+func TestMergeAndMapAGYToolCallUpdatePreservesInputAndKind(t *testing.T) {
+	started := agyrpc.SessionUpdate{
+		SessionUpdate: "tool_call",
+		ToolCallID:    "tc-read-1",
+		Name:          "read_file",
+		Title:         "Read service.go",
+		Kind:          "read",
+		Status:        "in_progress",
+		RawInput:      json.RawMessage(`{"Path":"/repo/internal/runtime/agy/service.go"}`),
+	}
+	completed := agyrpc.SessionUpdate{
+		SessionUpdate: "tool_call_update",
+		ToolCallID:    "tc-read-1",
+		Status:        "completed",
+		RawOutput:     json.RawMessage(`{"output":"package agy"}`),
+	}
+	merged := mergeToolCallUpdate(started, completed)
+	item := mapToolCallToProtocolItem("tc-read-1", merged)
+	if item.Raw["type"] != "dynamicToolCall" {
+		t.Fatalf("type = %v, want dynamicToolCall", item.Raw["type"])
+	}
+	if item.Raw["tool"] != "read_file" {
+		t.Fatalf("tool = %v, want read_file", item.Raw["tool"])
+	}
+	if item.Raw["kind"] != "read" {
+		t.Fatalf("kind = %v, want read", item.Raw["kind"])
+	}
+	input, _ := item.Raw["input"].(map[string]any)
+	if input["Path"] != "/repo/internal/runtime/agy/service.go" {
+		t.Fatalf("input = %#v, want Path preserved", item.Raw["input"])
+	}
+	if item.Raw["output"] != "package agy" {
+		t.Fatalf("output = %v, want package agy", item.Raw["output"])
+	}
+}

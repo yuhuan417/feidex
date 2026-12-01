@@ -41,6 +41,8 @@ func optionsForBackend(backend string, cfg *fileconfig.Config) []string {
 		return cfg.Codex.ModelOptions
 	case fileconfig.RuntimeBackendDSH:
 		return cfg.DSH.ModelOptions
+	case fileconfig.RuntimeBackendAGY:
+		return cfg.AGY.ModelOptions
 	default:
 		return cfg.Claude.ModelOptions
 	}
@@ -52,6 +54,8 @@ func setOptionsForBackend(backend string, cfg *fileconfig.Config, options []stri
 		cfg.Codex.ModelOptions = options
 	case fileconfig.RuntimeBackendDSH:
 		cfg.DSH.ModelOptions = options
+	case fileconfig.RuntimeBackendAGY:
+		cfg.AGY.ModelOptions = options
 	default:
 		cfg.Claude.ModelOptions = options
 	}

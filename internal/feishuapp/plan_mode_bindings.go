@@ -172,6 +172,44 @@ func PlanModePorts(inputs PlanModePortInputs) planmode.Dependencies {
 			_ = stateStore.SaveSession(sess)
 			return enabled, nil
 		},
+		ConfigureAGYPlanModeFn: func(ctx context.Context, sessionKey, option string) (bool, error) {
+			core := deps.currentBackend().runtime.currentAGYCore()
+			if core == nil {
+				return false, fmt.Errorf("AGY runtime unavailable")
+			}
+			stateStore := deps.stateView
+			if stateStore == nil {
+				return false, fmt.Errorf("session state unavailable")
+			}
+			sess := stateStore.Session(sessionKey)
+			if sess == nil || strings.TrimSpace(sess.ActiveThreadID) == "" {
+				return false, fmt.Errorf("当前没有活动会话，请先发送消息或创建会话")
+			}
+			var target bool
+			switch strings.TrimSpace(option) {
+			case "on":
+				target = true
+			case "off":
+				target = false
+			default:
+				current, err := core.PlanGet(ctx, sessionKey)
+				if err != nil {
+					return false, err
+				}
+				target = !current
+			}
+			enabled, err := core.PlanSet(ctx, sessionKey, target)
+			if err != nil {
+				return false, err
+			}
+			if enabled {
+				sess.ActiveThreadCollaborationMode = &conversation.SessionCollaborationMode{Mode: "plan"}
+			} else {
+				sess.ActiveThreadCollaborationMode = nil
+			}
+			_ = stateStore.SaveSession(sess)
+			return enabled, nil
+		},
 	}
 }
 

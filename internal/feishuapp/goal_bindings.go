@@ -18,6 +18,7 @@ import (
 	frontendruntime "feidex/internal/runtime"
 	"fmt"
 	"strings"
+	"time"
 )
 
 type goalOutbound struct {
@@ -75,14 +76,57 @@ func RequireCodexGoalGateway(client CodexClient) (goalapp.Gateway, error) {
 	return codexadapter.Gateway{Client: client}, nil
 }
 
-func RequireGoalGateway(backend string, codex CodexClient, dsh DSHCore) (goalapp.Gateway, error) {
-	if domainbackend.NormalizeBackend(backend) == domainbackend.BackendDSH {
+func RequireGoalGateway(backend string, codex CodexClient, dsh DSHCore, agy ...AGYCore) (goalapp.Gateway, error) {
+	switch domainbackend.NormalizeBackend(backend) {
+	case domainbackend.BackendDSH:
 		if dsh == nil {
 			return nil, fmt.Errorf("DSH runtime not initialized")
 		}
 		return dshGoalGateway{core: dsh}, nil
+	case domainbackend.BackendAGY:
+		var agyCore AGYCore
+		if len(agy) > 0 {
+			agyCore = agy[0]
+		}
+		if agyCore == nil {
+			return nil, fmt.Errorf("AGY runtime not initialized")
+		}
+		return agyGoalGateway{core: agyCore}, nil
 	}
 	return RequireCodexGoalGateway(codex)
+}
+
+type agyGoalGateway struct{ core AGYCore }
+
+func (g agyGoalGateway) GetGoal(_ context.Context, _ string) (backendops.GoalLookup, error) {
+	return backendops.GoalLookup{}, nil
+}
+
+func (g agyGoalGateway) SetGoal(ctx context.Context, update backendops.GoalUpdate) (backendops.GoalResult, error) {
+	objective := ""
+	if update.Objective != nil {
+		objective = strings.TrimSpace(*update.Objective)
+	}
+	if objective == "" {
+		return backendops.GoalResult{}, fmt.Errorf("AGY 仅支持通过 `/goal <目标描述>` 启动新目标任务")
+	}
+	if err := g.core.StartGoal(ctx, "", update.ThreadID, fmt.Sprintf("agy-goal-%d", time.Now().UnixNano()), objective); err != nil {
+		return backendops.GoalResult{}, err
+	}
+	now := time.Now().Unix()
+	return backendops.GoalResult{
+		Goal: conversation.ThreadGoal{
+			ThreadID:  strings.TrimSpace(update.ThreadID),
+			Objective: objective,
+			Status:    conversation.ThreadGoalStatusActive,
+			CreatedAt: now,
+			UpdatedAt: now,
+		},
+	}, nil
+}
+
+func (g agyGoalGateway) ClearGoal(_ context.Context, _ string) (backendops.GoalCleared, error) {
+	return backendops.GoalCleared{}, fmt.Errorf("AGY 暂不支持清除或暂停已启动的 `/goal`，如需终止请使用 `/stop`")
 }
 
 type dshGoalGateway struct{ core DSHCore }

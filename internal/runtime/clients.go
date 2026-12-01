@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"feidex/internal/agyrpc"
 	"feidex/internal/codexrpc"
 	"feidex/internal/config"
 	"feidex/internal/dshrpc"
@@ -68,6 +69,7 @@ type DSHCore interface {
 	StartTurn(context.Context, string, string, string, string, []string) error
 	StartSteerTurn(context.Context, string, string, string, string, string, []string) error
 	Interrupt(context.Context, string) error
+	HasActiveTurn(string) bool
 
 	ModelCatalog(context.Context) (dshrpc.ModelCatalogResult, error)
 	SetModel(context.Context, string, string) error
@@ -92,6 +94,87 @@ type DSHCore interface {
 	ResolveApproval(string, string) error
 	ResolveUserInput(string, []dshrpc.AskUserQuestionAnswerItem) error
 	AnswerAsyncQuestion(context.Context, string, string, []dshrpc.AskUserQuestionAnswerItem) error
+	CancelPending(string, string) error
+
+	Close() error
+}
+
+// AGYStatus summarizes the live connection state to the Antigravity ACP server.
+type AGYStatus struct {
+	Connected       bool
+	Command         string
+	AgentName       string
+	AgentVersion    string
+	PID             int
+	TierName        string
+	SkipPermissions bool
+	Sandbox         bool
+	LastError       string
+}
+
+type AGYHistoryMessage struct {
+	Role      string
+	Text      string
+	ToolName  string
+	ToolTitle string
+	Status    string
+}
+
+type AGYSessionSnapshot struct {
+	SessionID string
+	CWD       string
+	Title     string
+	UpdatedAt string
+	Model     string
+	Effort    string
+	Mode      string
+	TierName  string
+	UsageUsed int64
+	UsageSize int64
+	Messages  []AGYHistoryMessage
+}
+
+type AGYModelCatalog struct {
+	Models          []agyrpc.ConfigOptionValue
+	Efforts         []agyrpc.ConfigOptionValue
+	Modes           []agyrpc.ModeInfo
+	AvailableModels []agyrpc.ModelInfo
+	CurrentModel    string
+	CurrentEffort   string
+	CurrentMode     string
+	TierName        string
+}
+
+// AGYCore is the interface for the Antigravity ACP runtime service.
+type AGYCore interface {
+	Probe(context.Context) (AGYStatus, error)
+	Reconnect(context.Context) (AGYStatus, error)
+	Status() AGYStatus
+	UpdateConfig(config.AGYConfig)
+
+	ListSessions(context.Context, string, bool) ([]agyrpc.SessionSummary, error)
+	ReadSession(context.Context, string, string) (AGYSessionSnapshot, error)
+	EnsureSession(context.Context, string, *config.Workspace, string, string) (string, error)
+	ResetSession(string) error
+
+	StartTurn(context.Context, string, string, string, string, []string) error
+	StartSteerTurn(context.Context, string, string, string, string, string, []string) error
+	Interrupt(context.Context, string) error
+	HasActiveTurn(string) bool
+
+	ModelCatalog(context.Context, string) (AGYModelCatalog, error)
+	SetModel(context.Context, string, string) error
+	SetEffort(context.Context, string, string) error
+	SetPermissionMode(context.Context, string, string) error
+	PlanGet(context.Context, string) (bool, error)
+	PlanSet(context.Context, string, bool) (bool, error)
+
+	Compact(context.Context, string) error
+	SkillsList(context.Context, string) ([]agyrpc.AvailableCommand, error)
+	StartGoal(context.Context, string, string, string, string) error
+
+	ResolveApproval(string, string) error
+	ResolveUserInput(string, map[string]string) error
 	CancelPending(string, string) error
 
 	Close() error

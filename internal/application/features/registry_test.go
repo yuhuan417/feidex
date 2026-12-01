@@ -77,7 +77,7 @@ func TestMenuItemsCarryDirectCommandEntrypoint(t *testing.T) {
 		// Reuse the runtime router so slash values like "/backend retry"
 		// validate the same way menu visibility filters them per backend.
 		routable := false
-		for _, kind := range []string{"codex", "claude", "dsh"} {
+		for _, kind := range []string{"codex", "claude", "dsh", "agy"} {
 			if HandlesCommand(kind, slash) {
 				routable = true
 				break

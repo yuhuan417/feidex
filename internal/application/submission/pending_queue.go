@@ -2,10 +2,12 @@ package submission
 
 import (
 	"context"
+	"errors"
 	"feidex/internal/application"
 	"feidex/internal/domain/conversation"
 	domainsubmission "feidex/internal/domain/submission"
 	"log/slog"
+	"os"
 	"strings"
 	"time"
 )
@@ -80,9 +82,8 @@ func (s PendingQueueService) StageInboundImagesForSession(msg *application.Inbou
 	}
 	a := s.Deps
 	appState := a.State
-	sess := appState.Session(sessionKey)
-	if sess == nil {
-		sess = &conversation.Session{
+	newSession := func() *conversation.Session {
+		return &conversation.Session{
 			Key:           sessionKey,
 			WorkspaceID:   a.DefaultWorkspaceID(),
 			OwnerUserID:   msg.UserID,
@@ -92,16 +93,18 @@ func (s PendingQueueService) StageInboundImagesForSession(msg *application.Inbou
 			Status:        conversation.SessionStatusIdle.String(),
 		}
 	}
-	if strings.TrimSpace(sess.WorkspaceID) == "" {
-		sess.WorkspaceID = a.DefaultWorkspaceID()
+	workspaceID := a.DefaultWorkspaceID()
+	if existing := appState.Session(sessionKey); existing != nil && strings.TrimSpace(existing.WorkspaceID) != "" {
+		workspaceID = strings.TrimSpace(existing.WorkspaceID)
 	}
-	attachments, err := resolveAttachments(msg, sess.WorkspaceID, sessionKey)
+	attachments, err := resolveAttachments(msg, workspaceID, sessionKey)
 	if err != nil {
 		return err
 	}
 	now := time.Now().Unix()
+	staged := make([]conversation.SessionStagedImage, 0, len(attachments))
 	for _, attachment := range attachments {
-		sess.StagedImages = append(sess.StagedImages, conversation.SessionStagedImage{
+		staged = append(staged, conversation.SessionStagedImage{
 			SourceMessageID: msg.MessageID,
 			RootMessageID:   firstNonEmpty(strings.TrimSpace(msg.RootMessageID), strings.TrimSpace(msg.MessageID)),
 			Name:            attachment.Name,
@@ -109,10 +112,16 @@ func (s PendingQueueService) StageInboundImagesForSession(msg *application.Inbou
 			CreatedAt:       now,
 		})
 	}
-	if conversation.HasInFlightSubmission(sess) || len(sess.Queue) > 0 || len(sess.StagedImages) > 0 {
-		sess.Status = conversation.SessionStatusQueued.String()
-	}
-	if err := appState.SaveSession(sess); err != nil {
+	if _, err := updateOrCreateSession(appState, sessionKey, newSession, func(current *conversation.Session) {
+		if current == nil {
+			return
+		}
+		if strings.TrimSpace(current.WorkspaceID) == "" {
+			current.WorkspaceID = workspaceID
+		}
+		current.StagedImages = append(current.StagedImages, staged...)
+		conversation.RefreshActiveStatus(current)
+	}); err != nil {
 		return err
 	}
 	s.markMessagesQueuedReactions([]string{msg.MessageID})
@@ -192,7 +201,7 @@ func (s PendingQueueService) DiscardQueuedSubmissionFromSessionSnapshot(snapshot
 			return
 		}
 		current.Queue = nextQueue
-		conversation.RefreshPendingStatus(current)
+		conversation.RefreshActiveStatus(current)
 		discarded = true
 	}); err != nil {
 		slog.Error("discard queued submission session update failed", "session_key", snapshot.Key, "submission_id", submissionID, "error", err)
@@ -208,8 +217,8 @@ func (s PendingQueueService) DiscardQueuedSubmissionFromSessionSnapshot(snapshot
 		slog.Error("discard queued submission update failed", "submission_id", submissionID, "error", err)
 		return false
 	}
-	s.markMessagesDiscardedReactions(SourceMessageIDs(sub))
 	a.Maintenance.CleanupSubmissionRuntimeState(sub)
+	s.markMessagesDiscardedReactions(SourceMessageIDs(sub))
 	return true
 }
 
@@ -218,19 +227,31 @@ func (s PendingQueueService) DiscardQueuedSubmissionFromSessionSnapshot(snapshot
 func (s PendingQueueService) DiscardSessionPendingInputs(sessionKey string) int {
 	a := s.Deps
 	appState := a.State
-	sess := appState.Session(sessionKey)
-	if sess == nil {
+	var stagedImages []conversation.SessionStagedImage
+	var queueIDs []string
+	if _, err := appState.UpdateSession(sessionKey, func(current *conversation.Session) {
+		if current == nil {
+			return
+		}
+		stagedImages = append(stagedImages, current.StagedImages...)
+		queueIDs = append(queueIDs, current.Queue...)
+		current.Queue = nil
+		current.StagedImages = nil
+		conversation.RefreshActiveStatus(current)
+	}); err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			slog.Error("discard session pending inputs failed", "session_key", sessionKey, "error", err)
+		}
 		return 0
 	}
 	discarded := 0
-	for _, image := range sess.StagedImages {
-		s.markMessagesDiscardedReactions([]string{image.SourceMessageID})
+	reactionMessageIDs := make([]string, 0, len(stagedImages)+len(queueIDs))
+	for _, image := range stagedImages {
+		reactionMessageIDs = append(reactionMessageIDs, image.SourceMessageID)
 		discarded++
 	}
-	queueIDs := append([]string(nil), sess.Queue...)
 	for _, submissionID := range queueIDs {
 		sub := appState.Submission(submissionID)
-		s.markMessagesDiscardedReactions(SourceMessageIDs(sub))
 		if err := appState.UpdateSubmission(submissionID, func(value *domainsubmission.Submission) {
 			value.Status = domainsubmission.SubmissionStatusDiscarded.String()
 			value.Finalized = true
@@ -240,15 +261,9 @@ func (s PendingQueueService) DiscardSessionPendingInputs(sessionKey string) int 
 		}
 		discarded++
 		a.Maintenance.CleanupSubmissionRuntimeState(sub)
+		reactionMessageIDs = append(reactionMessageIDs, SourceMessageIDs(sub)...)
 	}
-	sess.Queue = nil
-	sess.StagedImages = nil
-	if !conversation.HasInFlightSubmission(sess) {
-		sess.Status = conversation.SessionStatusIdle.String()
-	}
-	if err := appState.SaveSession(sess); err != nil {
-		slog.Error("discard session pending inputs failed", "session_key", sessionKey, "error", err)
-	}
+	s.markMessagesDiscardedReactions(reactionMessageIDs)
 	return discarded
 }
 
@@ -359,7 +374,7 @@ func DiscardStagedImageByMessageID(sess *conversation.Session, messageID string)
 		return false
 	}
 	sess.StagedImages = next
-	conversation.RefreshPendingStatus(sess)
+	conversation.RefreshActiveStatus(sess)
 	return true
 }
 

@@ -1091,6 +1091,7 @@ func normalizeAgentBindingValues(binding *AgentBinding) bool {
 		}
 	}
 	binding.DSHPermissionMode = strings.TrimSpace(binding.DSHPermissionMode)
+	binding.AGYPermissionMode = strings.TrimSpace(binding.AGYPermissionMode)
 	binding.ServiceTierOverride = normalizeStoredServiceTier(binding.ServiceTierOverride)
 	binding.PendingMessage = normalizeAgentBindingPendingMessage(binding.PendingMessage)
 	queue := make([]*AgentBindingPendingMessage, 0, len(binding.PendingMessages))
@@ -1143,6 +1144,8 @@ func normalizeBotProfileValues(profile *BotProfile) bool {
 	profile.ClaudePermissionMode = strings.TrimSpace(profile.ClaudePermissionMode)
 	profile.DSHModel = strings.TrimSpace(profile.DSHModel)
 	profile.DSHPermissionMode = strings.TrimSpace(profile.DSHPermissionMode)
+	profile.AGYModel = strings.TrimSpace(profile.AGYModel)
+	profile.AGYPermissionMode = strings.TrimSpace(profile.AGYPermissionMode)
 	if profile.UpdatedAt == 0 && profile.CreatedAt != 0 {
 		profile.UpdatedAt = profile.CreatedAt
 	}

@@ -78,14 +78,19 @@ type Service struct{ Deps Dependencies }
 // ClearInterruptedOperations is used by backends whose interrupt response is
 // the local terminal boundary. Codex must continue waiting for turn/completed.
 func (s *Service) ClearInterruptedOperations(key string, sess *domain.Session) *domain.Session {
-	if sess == nil || !domain.HasActiveOperations(sess) || s.Deps.Operations == nil {
+	if sess == nil || !domain.HasActiveWork(sess) || s.Deps.Operations == nil {
 		return sess
 	}
-	for _, op := range sess.ActiveOperations {
-		id := strings.TrimSpace(op.SubmissionID)
+	seenSubIDs := make(map[string]struct{}, len(sess.ActiveOperations)+1)
+	finalizeSub := func(id string) {
+		id = strings.TrimSpace(id)
 		if id == "" {
-			continue
+			return
 		}
+		if _, ok := seenSubIDs[id]; ok {
+			return
+		}
+		seenSubIDs[id] = struct{}{}
 		if sub := s.Deps.Operations.Submission(id); sub != nil && !sub.Finalized {
 			if err := s.Deps.Operations.UpdateSubmission(id, func(value *submission.Submission) {
 				value.Status = submission.SubmissionStatusInterrupted.String()
@@ -95,11 +100,15 @@ func (s *Service) ClearInterruptedOperations(key string, sess *domain.Session) *
 			}
 		}
 	}
+	for _, op := range sess.ActiveOperations {
+		finalizeSub(op.SubmissionID)
+	}
+	finalizeSub(sess.ActiveSubmissionID)
 	// Submission updates precede the atomic session update to avoid nested
 	// repository locks.
 	updated, err := s.Deps.Operations.UpdateSession(key, func(current *domain.Session) {
 		domain.ResetActiveOperations(current)
-		current.Status = domain.SessionStatusIdle.String()
+		domain.RefreshActiveStatus(current)
 	})
 	if err != nil {
 		slog.Error("clear active operations after interrupt failed", "session_key", key, "error", err)

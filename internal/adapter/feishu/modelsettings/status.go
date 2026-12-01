@@ -10,6 +10,7 @@ const turnApplyNotice = "以上为已保存配置。本轮不变；尚未启动�
 const codexAuxiliaryApplyNotice = "Plan 模型/强度在下一次本地启动 Plan 轮次时应用；review/subagent 配置待下次新建或恢复 thread 生效。后台 goal 自动续跑不保证采用新配置。"
 const claudeAuxiliaryApplyNotice = "辅助模型配置待当前轮、审批和后台任务结束后，在下一轮启动前应用；必要时恢复原会话重新初始化。"
 const dshApplyNotice = "DSH 支持主模型（provider::model）与推理强度配置，并在下一轮启动前应用到共享会话。"
+const agyApplyNotice = "AGY 支持主模型与思考深度（thought_level）配置，并在下一轮启动前通过 ACP 实时应用。"
 
 func RenderStatus(view modelconfig.StatusView) string {
 	notice := turnApplyNotice
@@ -20,6 +21,8 @@ func RenderStatus(view modelconfig.StatusView) string {
 		notice += "\n" + claudeAuxiliaryApplyNotice
 	case domain.BackendDSH:
 		notice += "\n" + dshApplyNotice
+	case domain.BackendAGY:
+		notice += "\n" + agyApplyNotice
 	}
 	if !view.HasSession {
 		return notice

@@ -41,9 +41,16 @@ func (dshRuntimeFacade) ReconcileCompletedTurnFromFinalOutput(_ BackendContext, 
 	return sess
 }
 
-func (dshRuntimeFacade) ClearActiveOperationsAfterInterruptContext(_ BackendContext, _ string, sess *conversation.Session) *conversation.Session {
-	// DSH cancel only requests interruption; finalization waits for durable turn/end.
-	return sess
+func (dshRuntimeFacade) ClearActiveOperationsAfterInterruptContext(ctx BackendContext, sessionKey string, sess *conversation.Session) *conversation.Session {
+	// DSH cancel only requests interruption when a live turn exists; finalization waits for durable turn/end.
+	// If the runtime no longer tracks an active turn (e.g., stale/ghost state), clear local active operations so /stop recovers the session.
+	if ctx.ClearActiveOperations == nil || sess == nil {
+		return sess
+	}
+	if ctx.DSH != nil && ctx.DSH.HasActiveTurn(sessionKey) {
+		return sess
+	}
+	return ctx.ClearActiveOperations(sessionKey, sess)
 }
 
 func (dshRuntimeFacade) BuildRuntime(ctx BackendContext) *BackendHandle {

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	agyadapter "feidex/internal/adapter/backend/agy"
 	codexadapter "feidex/internal/adapter/backend/codex"
 	dshadapter "feidex/internal/adapter/backend/dsh"
 	configadapter "feidex/internal/adapter/config"
@@ -63,6 +64,7 @@ import (
 	"feidex/internal/feishu"
 	feishuapp "feidex/internal/feishuapp"
 	"feidex/internal/runtime"
+	agyruntime "feidex/internal/runtime/agy"
 	clauderuntime "feidex/internal/runtime/claude"
 	codexruntime "feidex/internal/runtime/codex"
 	dshruntime "feidex/internal/runtime/dsh"
@@ -113,7 +115,7 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 		Interactions: &interaction.Service{}, BackendEvents: &backendevents.Service{}, Plan: &planapp.Service{},
 	}
 	bindings.GoalManagement = &goal.Management{Tracker: bindings.Goals, Context: frontend.Context, Gateway: func() (goal.Gateway, error) {
-		return feishuapp.RequireGoalGateway(configuredBackend(), scope.RuntimeOwner.CodexClient(), scope.RuntimeOwner.DSHCore())
+		return feishuapp.RequireGoalGateway(configuredBackend(), scope.RuntimeOwner.CodexClient(), scope.RuntimeOwner.DSHCore(), scope.RuntimeOwner.AGYCore())
 	}}
 	frontend.AttachBindings(bindings)
 	effectRunner := feishuapp.NewEffectRunner(feishuapp.EffectRunnerInputs{
@@ -144,6 +146,18 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 		return dshruntime.NewService(feishuapp.DSHRuntimePorts(inputs))
 	}
 	bindings.DSHStatus = feishuapp.BuildDSHStatus(feishuapp.DSHStatusInputs{
+		Config: frontend.Config(), RuntimeOwner: scope.RuntimeOwner, Context: frontend.Context,
+		FrontendID: frontend.FrontendID(), EffectRunner: *scope.RuntimeOwner.EffectRunner,
+		AsyncRunner: asyncRunner, MakeSessionKey: feishuapp.SessionKeyBuilder(frontend.FrontendID()),
+		ReplyInThread: false,
+	})
+	agyRuntimeInputs := &feishuapp.AGYRuntimePortInputs{}
+	bindings.AGYFactory = func(cfg config.AGYConfig) feishuapp.AGYCore {
+		inputs := *agyRuntimeInputs
+		inputs.Config = cfg
+		return agyruntime.NewService(feishuapp.AGYRuntimePorts(inputs))
+	}
+	bindings.AGYStatus = feishuapp.BuildAGYStatus(feishuapp.AGYStatusInputs{
 		Config: frontend.Config(), RuntimeOwner: scope.RuntimeOwner, Context: frontend.Context,
 		FrontendID: frontend.FrontendID(), EffectRunner: *scope.RuntimeOwner.EffectRunner,
 		AsyncRunner: asyncRunner, MakeSessionKey: feishuapp.SessionKeyBuilder(frontend.FrontendID()),
@@ -335,6 +349,7 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 		scope.RuntimeOwner.Lifecycle.Context, *scope.RuntimeOwner.EffectRunner,
 		feishuapp.SessionKeyBuilder(frontend.FrontendID()), func(string) bool { return false },
 		func() dshadapter.SessionReadClient { return scope.RuntimeOwner.DSHCore() },
+		func() agyadapter.SessionReadClient { return scope.RuntimeOwner.AGYCore() },
 	)
 	debugViewDependencies := buildDebugViewDependencies()
 	sharedArtifacts, downloadPresentation, downloadRunner := feishuapp.FileSharePorts(feishuClient, debugViewDependencies, &scope.RuntimeOwner.Lifecycle, scope.RuntimeOwner.SessionActors, asyncRunner)
@@ -352,7 +367,7 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 	bindings.PermissionSettings = threadsettings.PermissionService{
 		Settings: bindings.ThreadSettings,
 		Source:   configadapter.ThreadPermissionRepository{Source: configSource, Scope: frontend.State(), Backend: permissionBackend},
-		Runtime:  feishuapp.PermissionRuntime(permissionBackend, scope.RuntimeOwner.ClaudeCore, scope.RuntimeOwner.DSHCore),
+		Runtime:  feishuapp.PermissionRuntime(permissionBackend, scope.RuntimeOwner.ClaudeCore, scope.RuntimeOwner.DSHCore, scope.RuntimeOwner.AGYCore),
 		Tasks:    feishuapp.PermissionTasks(&scope.RuntimeOwner.Lifecycle, scope.RuntimeOwner.SessionActors, asyncRunner),
 		Failure:  feishuapp.PermissionFailure(permissionMenuRenderer, frontend.FrontendID(), *scope.RuntimeOwner.EffectRunner),
 		Context:  frontend.Context,
@@ -540,6 +555,7 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 		ConversationConfiguration: bindings.ConversationConfiguration,
 		ContinueClaude:            bindings.Continuation.ContinueClaudeSessionWithText,
 		ContinueDSH:               bindings.Continuation.ContinueDSHSessionWithText,
+		ContinueAGY:               bindings.Continuation.ContinueAGYSessionWithText,
 	})}
 	// The workspace command services read the workspace card presentation and
 	// the conversation service at construction, so they are built once those
@@ -712,6 +728,7 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 			ScopedRoutingConfiguration: bindings.ScopedRoutingConfiguration, ServiceTier: bindings.ServiceTier,
 			Debug: bindings.Debug, BackendUpgrades: bindings.BackendUpgrades,
 			DSHStatus:           bindings.DSHStatus,
+			AGYStatus:           bindings.AGYStatus,
 			UpgradePresentation: bindings.UpgradePresentation, Upgrades: bindings.Upgrades,
 			State: frontend.State(), Config: frontend.Config(), ConfiguredBackend: configuredBackend,
 			MakeSessionKey:      feishuapp.SessionKeyBuilder(frontend.FrontendID()),
@@ -755,7 +772,7 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 			Upgrades: bindings.Upgrades, BackendUpgrades: bindings.BackendUpgrades,
 			BackendActions: bindings.BackendActions,
 		}, feishuapp.SystemCardActionInputs{
-			Debug: bindings.Debug, BackendUpgrades: bindings.BackendUpgrades, DSHStatus: bindings.DSHStatus,
+			Debug: bindings.Debug, BackendUpgrades: bindings.BackendUpgrades, DSHStatus: bindings.DSHStatus, AGYStatus: bindings.AGYStatus,
 			BackendActions: bindings.BackendActions, CompleteMenuCommand: menuCommands.Complete,
 		}, feishuapp.MenuCoreCardActionInputs{
 			Backend: configuredBackend, State: frontend.State(), Renderer: feishuClient,
@@ -862,6 +879,23 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 		Submissions:   bindings.Submissions, AsyncRunner: asyncRunner,
 	}
 	*dshRuntimeInputs = feishuapp.DSHRuntimePortInputs{
+		Runtime:               deps,
+		Feishu:                feishuClient,
+		PendingCards:          pendingCards,
+		PendingReplies:        bindings.PendingReplies,
+		SubmissionLookup:      bindings.SubmissionLookup,
+		ModelSnapshots:        bindings.ModelSnapshots,
+		ModelAcknowledgements: bindings.ModelAcknowledgements,
+		ItemContext:           bindings.ItemContext,
+		TurnPresentation:      bindings.TurnPresentation,
+		Turns:                 bindings.Turns,
+		BackendFailure:        bindings.BackendFailure,
+		Usage:                 bindings.Usage,
+		ConversationQuery:     bindings.ConversationQuery,
+		Conversations:         bindings.Conversations,
+		AsyncRunner:           asyncRunner,
+	}
+	*agyRuntimeInputs = feishuapp.AGYRuntimePortInputs{
 		Runtime:               deps,
 		Feishu:                feishuClient,
 		PendingCards:          pendingCards,

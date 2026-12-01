@@ -44,6 +44,7 @@ type ConfigurationCommandDeps struct {
 	HandleCodexModelCommand  func(msg *feishu.InboundMessage, args []string) error
 	HandleClaudeModelCommand func(msg *feishu.InboundMessage, args []string) error
 	HandleDSHModelCommand    func(msg *feishu.InboundMessage, args []string) error
+	HandleAGYModelCommand    func(msg *feishu.InboundMessage, args []string) error
 }
 
 type ConfigurationClaudeDeps struct {
@@ -54,6 +55,13 @@ type ConfigurationClaudeDeps struct {
 }
 
 type ConfigurationDSHDeps struct {
+	CompleteModelSet          func(action *feishu.CardAction, modelID string) (*callback.CardActionTriggerResponse, error)
+	CompleteModelOptionAdd    func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error)
+	CompleteModelOptionRemove func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error)
+	CompleteEffortSet         func(action *feishu.CardAction, effort string) (*callback.CardActionTriggerResponse, error)
+}
+
+type ConfigurationAGYDeps struct {
 	CompleteModelSet          func(action *feishu.CardAction, modelID string) (*callback.CardActionTriggerResponse, error)
 	CompleteModelOptionAdd    func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error)
 	CompleteModelOptionRemove func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error)
@@ -76,6 +84,7 @@ type ConfigurationDeps struct {
 	Commands    ConfigurationCommandDeps
 	Claude      ConfigurationClaudeDeps
 	DSH         ConfigurationDSHDeps
+	AGY         ConfigurationAGYDeps
 	Codex       ConfigurationCodexDeps
 }
 
@@ -104,6 +113,11 @@ func (s ConfigurationService) HandleModelCommand(msg *feishu.InboundMessage, arg
 			return fmt.Errorf("DSH model command handler not configured")
 		}
 		return s.deps.Commands.HandleDSHModelCommand(msg, args)
+	case domainbackend.BackendAGY:
+		if s.deps.Commands.HandleAGYModelCommand == nil {
+			return fmt.Errorf("AGY model command handler not configured")
+		}
+		return s.deps.Commands.HandleAGYModelCommand(msg, args)
 	default:
 		return unsupportedBackendError(configuredBackend(s.Permissions))
 	}
@@ -159,6 +173,11 @@ func (s ConfigurationService) CompleteModelOptionAdd(action *feishu.CardAction) 
 			return nil, fmt.Errorf("DSH model option add handler not configured")
 		}
 		return s.deps.DSH.CompleteModelOptionAdd(action)
+	case domainbackend.BackendAGY:
+		if s.deps.AGY.CompleteModelOptionAdd == nil {
+			return nil, fmt.Errorf("AGY model option add handler not configured")
+		}
+		return s.deps.AGY.CompleteModelOptionAdd(action)
 	default:
 		return unsupportedBackendActionResponse(configuredBackend(s.Permissions)), nil
 	}
@@ -180,6 +199,11 @@ func (s ConfigurationService) CompleteModelOptionRemove(action *feishu.CardActio
 			return nil, fmt.Errorf("DSH model option remove handler not configured")
 		}
 		return s.deps.DSH.CompleteModelOptionRemove(action)
+	case domainbackend.BackendAGY:
+		if s.deps.AGY.CompleteModelOptionRemove == nil {
+			return nil, fmt.Errorf("AGY model option remove handler not configured")
+		}
+		return s.deps.AGY.CompleteModelOptionRemove(action)
 	default:
 		return unsupportedBackendActionResponse(configuredBackend(s.Permissions)), nil
 	}
@@ -318,6 +342,11 @@ func (s ConfigurationService) CompleteGlobalModelSet(action *feishu.CardAction, 
 			return s.deps.DSH.CompleteModelSet(action, modelID)
 		}
 		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: "DSH model set handler not configured"}}, nil
+	case domainbackend.BackendAGY:
+		if s.deps.AGY.CompleteModelSet != nil {
+			return s.deps.AGY.CompleteModelSet(action, modelID)
+		}
+		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: "AGY model set handler not configured"}}, nil
 	default:
 		return unsupportedBackendActionResponse(configuredBackend(s.Permissions)), nil
 	}
@@ -347,6 +376,11 @@ func (s ConfigurationService) CompleteGlobalReasoningEffortSet(action *feishu.Ca
 			return s.deps.DSH.CompleteEffortSet(action, reasoningEffort)
 		}
 		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: "DSH effort set handler not configured"}}, nil
+	case domainbackend.BackendAGY:
+		if s.deps.AGY.CompleteEffortSet != nil {
+			return s.deps.AGY.CompleteEffortSet(action, reasoningEffort)
+		}
+		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: "AGY effort set handler not configured"}}, nil
 	default:
 		return unsupportedBackendActionResponse(configuredBackend(s.Permissions)), nil
 	}
@@ -371,6 +405,8 @@ func (s ConfigurationService) StatusCardBody(sess *conversation.Session) string 
 		return s.RenderClaudeStatusBody(sess)
 	case domainbackend.BackendDSH:
 		return s.RenderDSHStatusBody(sess)
+	case domainbackend.BackendAGY:
+		return s.RenderAGYStatusBody(sess)
 	default:
 		return s.backendRequiredStatusBody()
 	}
@@ -408,6 +444,51 @@ func (s ConfigurationService) RenderDSHStatusBody(sess *conversation.Session) st
 		"session_id: `" + conversationID + "`",
 		"DSH model: `" + model + "`",
 		"DSH effort: `" + effort + "`",
+		"auto retry: `" + map[bool]string{true: "on", false: "off"}[autoRetryEnabled(s.Permissions)] + "`",
+		"quiet: `" + appquietmode.StatusText(appquietmode.Mode(feishuCfg)) + "`",
+		"queue_len: `" + fmt.Sprintf("%d", queueLen) + "`",
+	}
+	lines = s.deps.Driver.Permission().AppendStatusLines(s.Permissions, lines[:len(lines)-1], sess, ws)
+	lines = append(lines, "queue_len: `"+fmt.Sprintf("%d", queueLen)+"`")
+	return strings.Join(lines, "\n")
+}
+
+// RenderAGYStatusBody renders the AGY status card body.
+func (s ConfigurationService) RenderAGYStatusBody(sess *conversation.Session) string {
+	workspaceID := defaultWorkspaceID(s.Permissions)
+	conversationLabel := "-"
+	conversationID := "-"
+	status := "idle"
+	queueLen := 0
+	var ws *config.Workspace
+	if sess != nil {
+		if strings.TrimSpace(sess.WorkspaceID) != "" {
+			workspaceID = sess.WorkspaceID
+		}
+		conversationLabel = appthreadview.CurrentThreadLabel(sess.ActiveThreadName, sess.ActiveThreadPreview, sess.ActiveThreadID)
+		if strings.TrimSpace(sess.ActiveThreadID) != "" {
+			conversationID = sess.ActiveThreadID
+		}
+		if strings.TrimSpace(sess.Status) != "" {
+			status = sess.Status
+		}
+		queueLen = len(sess.Queue)
+	}
+	cfg := configurationSnapshot(s.Permissions)
+	ws = config.FindWorkspace(cfg, workspaceID)
+	model := firstNonEmpty(configuredAGYModel(cfg), "(follow AGY default)")
+	effort := firstNonEmpty(configuredAGYEffort(cfg), "(follow AGY default)")
+	feishuCfg := feishuConfig(s.Permissions)
+	lines := []string{
+		"状态: `" + status + "`",
+		"backend: `" + firstNonEmpty(configuredBackend(s.Permissions), "unset") + "`",
+		"版本: `" + buildinfo.CurrentVersion() + "`",
+		"log level: " + appdebugview.RenderRuntimeLogLevelValue(),
+		"工作区: `" + workspaceID + "`",
+		"会话: " + conversationLabel,
+		"session_id: `" + conversationID + "`",
+		"AGY model: `" + model + "`",
+		"AGY thought_level: `" + effort + "`",
 		"auto retry: `" + map[bool]string{true: "on", false: "off"}[autoRetryEnabled(s.Permissions)] + "`",
 		"quiet: `" + appquietmode.StatusText(appquietmode.Mode(feishuCfg)) + "`",
 		"queue_len: `" + fmt.Sprintf("%d", queueLen) + "`",
@@ -595,4 +676,16 @@ func configuredDSHEffort(cfg *config.Config) string {
 		return ""
 	}
 	return strings.TrimSpace(cfg.DSH.ReasoningEffort)
+}
+func configuredAGYModel(cfg *config.Config) string {
+	if cfg == nil {
+		return ""
+	}
+	return strings.TrimSpace(cfg.AGY.Model)
+}
+func configuredAGYEffort(cfg *config.Config) string {
+	if cfg == nil {
+		return ""
+	}
+	return strings.TrimSpace(cfg.AGY.ReasoningEffort)
 }

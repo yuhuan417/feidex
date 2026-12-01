@@ -254,6 +254,18 @@ func (s BackendFailureService) FailDSHSessionActiveWork(sessionKey, threadID str
 	s.FailBackendActiveWork("dsh", sessionKey, threadID, message)
 }
 
+// FailAGYSessionActiveWork fails active AGY submissions after ACP transport loss.
+func (s BackendFailureService) FailAGYSessionActiveWork(sessionKey, threadID string, err error) {
+	if strings.TrimSpace(sessionKey) == "" && strings.TrimSpace(threadID) == "" {
+		return
+	}
+	message := "AGY ACP 服务连接异常断开。"
+	if detail := ErrorText(err); detail != "" {
+		message = fmt.Sprintf("AGY ACP 服务连接异常断开：%s", detail)
+	}
+	s.FailBackendActiveWork("agy", sessionKey, threadID, message)
+}
+
 // FailBackendActiveWork iterates all sessions belonging to this frontend,
 // finds active operations matching the failure scope, and fails them.
 func (s BackendFailureService) FailBackendActiveWork(backend, scopeSessionKey, scopeThreadID, message string) {

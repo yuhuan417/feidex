@@ -44,6 +44,7 @@ type Dependencies struct {
 	// into the current conversation without creating a separate CLI turn.
 	StartSteerSubmission       StartSubmissionFunc
 	StartDSHSteerSubmission    func(sessionKey string, sess *conversation.Session, sub *domainsubmission.Submission, ws *workspace.Workspace, notifyFailure bool, expectedTurnID string) error
+	StartAGYSteerSubmission    func(sessionKey string, sess *conversation.Session, sub *domainsubmission.Submission, ws *workspace.Workspace, notifyFailure bool, expectedTurnID string) error
 	AddBackgroundWorkflowSteer func(sessionKey, threadID string, sub *domainsubmission.Submission) error
 
 	// ResolveInboundAttachments resolves attachments from inbound messages.
@@ -228,6 +229,9 @@ func (s *Service) TrySteerInboundReply(msg *application.InboundMessage, link *co
 	if s.Deps.Backend() == backend.BackendDSH {
 		return s.TryDSHReplyContinuation(msg, link, sessionKey, sess)
 	}
+	if s.Deps.Backend() == backend.BackendAGY {
+		return s.TryAGYReplyContinuation(msg, link, sessionKey, sess)
+	}
 	return TryCodexReplyContinuation(CodexReplyContinuationDeps{
 		Context: s.Deps.Context, Steer: s.Deps.Steer,
 		ResolveInboundAttachments:  s.Deps.ResolveInboundAttachments,
@@ -343,6 +347,76 @@ func (s *Service) ContinueDSHSessionWithText(sessionKey, text string) error {
 	}
 	sub.ID = id
 	return s.Deps.StartDSHSteerSubmission(sessionKey, sess, sub, ws, false, strings.TrimSpace(sess.ActiveTurnID))
+}
+
+// TryAGYReplyContinuation steers an active AGY turn when the user replies to
+// a message belonging to that turn.
+func (s *Service) TryAGYReplyContinuation(msg *application.InboundMessage, link *conversation.MessageLink, sessionKey string, sess *conversation.Session) (bool, error) {
+	if s == nil || msg == nil || link == nil || sess == nil {
+		return false, nil
+	}
+	if !s.Deps.HasInFlightSubmission(sess) {
+		return false, nil
+	}
+	if strings.TrimSpace(sess.ActiveThreadID) == "" || strings.TrimSpace(sess.ActiveTurnID) == "" {
+		return false, nil
+	}
+	if s.Deps.StartAGYSteerSubmission == nil {
+		return false, nil
+	}
+	expectedTurnID := strings.TrimSpace(link.TurnID)
+	if expectedTurnID == "" {
+		expectedTurnID = strings.TrimSpace(sess.ActiveTurnID)
+	}
+	if expectedTurnID != strings.TrimSpace(sess.ActiveTurnID) {
+		return false, nil
+	}
+	sub, err := s.BuildClaudeContinuationSubmissionFromMessage(msg, sessionKey, sess, true)
+	if err != nil || sub == nil {
+		return false, err
+	}
+	ws := s.Deps.Workspace(sub.WorkspaceID)
+	if ws == nil {
+		return false, fmt.Errorf("workspace %q not found", sub.WorkspaceID)
+	}
+	if err := s.Deps.StartAGYSteerSubmission(sessionKey, sess, sub, ws, false, expectedTurnID); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// ContinueAGYSessionWithText steers an active AGY session with plain text.
+func (s *Service) ContinueAGYSessionWithText(sessionKey, text string) error {
+	if s == nil || s.Deps.StartAGYSteerSubmission == nil {
+		return fmt.Errorf("agy continuation unavailable")
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return fmt.Errorf("当前没有可补充的任务")
+	}
+	sess := s.Deps.GetSession(sessionKey)
+	if sess == nil || strings.TrimSpace(sess.ActiveThreadID) == "" || strings.TrimSpace(sess.ActiveTurnID) == "" {
+		return fmt.Errorf("当前没有可补充的任务")
+	}
+	workspaceID := textutil.FirstNonEmpty(strings.TrimSpace(sess.ActiveThreadWorkspaceID), strings.TrimSpace(sess.WorkspaceID), s.Deps.DefaultWorkspaceID())
+	ws := s.Deps.Workspace(workspaceID)
+	if ws == nil {
+		return fmt.Errorf("workspace %q not found", workspaceID)
+	}
+	sub := &domainsubmission.Submission{
+		SessionKey:  strings.TrimSpace(sessionKey),
+		WorkspaceID: workspaceID,
+		UserID:      strings.TrimSpace(sess.OwnerUserID),
+		ChatID:      strings.TrimSpace(sess.ChatID),
+		InputText:   text,
+		Status:      domainsubmission.SubmissionStatusQueued.String(),
+	}
+	id, err := s.Deps.CreateSubmission(sub)
+	if err != nil {
+		return err
+	}
+	sub.ID = id
+	return s.Deps.StartAGYSteerSubmission(sessionKey, sess, sub, ws, false, strings.TrimSpace(sess.ActiveTurnID))
 }
 
 // ContinueClaudeSessionWithText continues an active Claude session with the

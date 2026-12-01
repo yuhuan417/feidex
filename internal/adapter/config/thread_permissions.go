@@ -27,9 +27,13 @@ func (r ThreadPermissionRepository) PermissionRevision(key string) threadsetting
 			result.Workspace = &copy
 		}
 	}
-	if backend == fileconfig.RuntimeBackendDSH {
+	switch backend {
+	case fileconfig.RuntimeBackendDSH:
 		result.Default = r.Source.Config().DSH.PermissionMode
-	} else {
+	case fileconfig.RuntimeBackendAGY:
+		result.Default = r.Source.Config().AGY.PermissionMode
+		result.AllowBypass = r.Source.Config().AGY.SkipPermissions()
+	default:
 		result.Default = r.Source.Config().Claude.PermissionMode
 		result.AllowBypass = r.Source.Config().Claude.DangerouslySkipPermissions
 	}

@@ -3,6 +3,7 @@ package autoretry
 
 import (
 	"context"
+	domainbackend "feidex/internal/domain/backend"
 	"feidex/internal/domain/conversation"
 	domainsubmission "feidex/internal/domain/submission"
 	"feidex/internal/domain/workspace"
@@ -28,6 +29,7 @@ type Presenter interface {
 }
 type Dependencies struct {
 	Context            func() context.Context
+	Backend            func() string
 	Tracker            *Tracker
 	Repository         Repository
 	Live               LiveThreads
@@ -51,6 +53,12 @@ func (s Engine) context() context.Context {
 }
 func (s Engine) AutoRetryTracker() *Tracker { return s.deps.Tracker }
 func (s Engine) AutoRetryEnabled() bool     { return s.deps.Enabled != nil && s.deps.Enabled() }
+func (s Engine) currentBackend() string {
+	if s.deps.Backend == nil {
+		return ""
+	}
+	return domainbackend.NormalizeBackend(s.deps.Backend())
+}
 
 func (s Engine) UpdateAutoRetryEnabled(enabled bool) error {
 	if err := s.deps.SaveEnabled(enabled); err != nil {
@@ -232,6 +240,27 @@ func (s Engine) ScheduleAutoRetryAfterFailure(sessionKey, threadID string, updat
 		return false
 	}
 	if !s.AutoRetryEnabled() {
+		return false
+	}
+	if reason, nonRetryable := nonRetryableFailureReason(s.currentBackend(), lastError); nonRetryable {
+		var snapshot RetryState
+		hadExisting := false
+		tracker := s.AutoRetryTracker()
+		tracker.Mu.Lock()
+		if st := tracker.States[sessionKey]; st != nil {
+			if st.Timer != nil {
+				st.Timer.Stop()
+				st.Timer = nil
+			}
+			st.LastError = strings.TrimSpace(lastError)
+			snapshot = CloneState(st)
+			delete(tracker.States, sessionKey)
+			hadExisting = true
+		}
+		tracker.Mu.Unlock()
+		if hadExisting {
+			s.notify(snapshot, "stopped", reason)
+		}
 		return false
 	}
 	if updatedSess == nil || strings.TrimSpace(updatedSess.ActiveThreadID) != threadID || strings.TrimSpace(updatedSess.ActiveThreadID) == "" {
@@ -563,4 +592,75 @@ func (s Engine) FinishAutoRetryWithMessage(sessionKey, phase, notice string) {
 	delete(tracker.States, sessionKey)
 	tracker.Mu.Unlock()
 	s.notify(snapshot, phase, notice)
+}
+
+// nonRetryableFailureReason classifies backend failures that will never recover
+// by sending "继续" (such as missing authentication or exhausted quota).
+func nonRetryableFailureReason(backend, lastError string) (string, bool) {
+	if domainbackend.NormalizeBackend(backend) != domainbackend.BackendAGY {
+		return "", false
+	}
+	lower := strings.ToLower(strings.TrimSpace(lastError))
+	if lower == "" {
+		return "", false
+	}
+	for _, needle := range []string{
+		"(-32000)",
+		"authentication required",
+		"unauthenticated",
+		"not authenticated",
+		"not logged in",
+		"login required",
+		"please log in",
+		"please sign in",
+		"sign in required",
+		"re-authenticate",
+		"reauthenticate",
+		"auth required",
+		"auth expired",
+		"token expired",
+		"session expired",
+		"invalid_grant",
+		"invalid credentials",
+		"gemini_api_key is not set",
+		"未登录",
+		"登录已过期",
+	} {
+		if strings.Contains(lower, needle) {
+			return "AGY 未登录或认证已过期，已停止自动重试。", true
+		}
+	}
+	for _, needle := range []string{
+		"resource_exhausted",
+		"resource exhausted",
+		"quota_exceeded",
+		"quota exceeded",
+		"quota_exhausted",
+		"quota exhausted",
+		"insufficient_quota",
+		"insufficient quota",
+		"out of quota",
+		"no quota",
+		"quota reached",
+		"quota limit",
+		"quota depleted",
+		"quota will reset",
+		"quota resets",
+		"model quota",
+		"exhausted your capacity",
+		"capacity exhausted",
+		"usage limit reached",
+		"daily limit reached",
+		"monthly limit reached",
+		"credit limit",
+		"credits exhausted",
+		"配额已用完",
+		"额度已用完",
+		"额度不足",
+	} {
+		if strings.Contains(lower, needle) {
+			return "AGY 配额已用完，已停止自动重试。", true
+		}
+	}
+	return "", false
 }

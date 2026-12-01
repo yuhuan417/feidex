@@ -99,6 +99,12 @@ func BuildServerRequests(inputs ServerRequestInputs) *serverrequest.Service {
 					return interactionreply.NewUnsupportedAdapter(backend)
 				}
 				return interactionreply.NewDSHAdapter(core, backend)
+			case domainbackend.BackendAGY:
+				core := runtimeViewOf(inputs.RuntimeOwner).currentAGYCore()
+				if core == nil {
+					return interactionreply.NewUnsupportedAdapter(backend)
+				}
+				return interactionreply.NewAGYAdapter(core, backend)
 			default:
 				return interactionreply.NewUnsupportedAdapter(backend)
 			}

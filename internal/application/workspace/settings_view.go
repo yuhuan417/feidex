@@ -33,7 +33,7 @@ func (s ViewService) Settings(key string, setting Setting) (SettingsView, error)
 }
 
 func (v View) Settings(setting Setting) (SettingsView, error) {
-	usesPermissions := v.Backend == backend.BackendClaude || v.Backend == backend.BackendDSH
+	usesPermissions := v.Backend == backend.BackendClaude || v.Backend == backend.BackendDSH || v.Backend == backend.BackendAGY
 	if (v.Backend != backend.BackendCodex && !usesPermissions) || usesPermissions != (setting == SettingPermission) {
 		command := string(setting)
 		if setting == SettingPermission {
@@ -54,7 +54,8 @@ func (v View) Settings(setting Setting) (SettingsView, error) {
 	case SettingMultiAgent:
 		view.CurrentValue, view.Options = ws.MultiAgentMode, domain.MultiAgentModeOptions()
 	case SettingPermission:
-		if v.Backend == backend.BackendDSH {
+		switch v.Backend {
+		case backend.BackendDSH:
 			view.CurrentValue = strings.TrimSpace(ws.DSHPermissionMode)
 			view.Inherited = view.CurrentValue == ""
 			view.EffectiveValue = view.CurrentValue
@@ -62,18 +63,34 @@ func (v View) Settings(setting Setting) (SettingsView, error) {
 				view.EffectiveValue = strings.TrimSpace(v.DSHPermissionMode)
 			}
 			if view.EffectiveValue == "" {
-				view.EffectiveValue = "default"
+				view.EffectiveValue = "danger-full-access"
 			}
 			if len(v.DSHPermissionOptions) > 0 {
 				view.Options = append([]domain.SettingOption(nil), v.DSHPermissionOptions...)
 			} else {
 				view.Options = []domain.SettingOption{
+					{Value: "read-only", Label: "read-only"},
 					{Value: "workspace-write", Label: "workspace-write"},
 					{Value: "danger-full-access", Label: "danger-full-access"},
-					{Value: "auto", Label: "auto"},
 				}
 			}
-		} else {
+		case backend.BackendAGY:
+			view.CurrentValue = strings.TrimSpace(ws.AGYPermissionMode)
+			view.Inherited = view.CurrentValue == ""
+			view.EffectiveValue = view.CurrentValue
+			if view.EffectiveValue == "" {
+				view.EffectiveValue = strings.TrimSpace(v.AGYPermissionMode)
+			}
+			if view.EffectiveValue == "" {
+				view.EffectiveValue = "default"
+			}
+			view.Options = []domain.SettingOption{
+				{Value: "default", Label: "default"},
+				{Value: "accept-edits", Label: "accept-edits"},
+				{Value: "auto", Label: "auto"},
+				{Value: "plan", Label: "plan"},
+			}
+		default:
 			view.CurrentValue = strings.TrimSpace(ws.ClaudePermissionMode)
 			view.Inherited = view.CurrentValue == ""
 			view.EffectiveValue = view.CurrentValue

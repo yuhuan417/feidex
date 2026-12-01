@@ -40,6 +40,8 @@ func (s bindingService) renderBindingModelConfigCard(sessionKey string, binding 
 		return s.renderBindingClaudeModelConfigCard(sessionKey, binding), nil
 	case domainbackend.BackendDSH:
 		return s.renderBindingDSHModelConfigCard(sessionKey, binding), nil
+	case domainbackend.BackendAGY:
+		return s.renderBindingAGYModelConfigCard(sessionKey, binding), nil
 	default:
 		body := strings.Join([]string{
 			"backend: `" + textutil.FirstNonEmpty(s.deps.ConfiguredBackend(), "unset") + "`",
@@ -381,6 +383,117 @@ func (s bindingService) renderBindingDSHModelConfigCard(sessionKey string, bindi
 	}.Render()
 }
 
+func (s bindingService) renderBindingAGYModelConfigCard(sessionKey string, binding *state.AgentBinding) map[string]any {
+	cfg := configReadCopy(s.deps.Config, s.deps.ConfigMu)
+	if binding == nil {
+		binding = &state.AgentBinding{}
+	}
+	modelOverride := strings.TrimSpace(binding.ModelOverride)
+	effortOverride := strings.TrimSpace(binding.ReasoningEffortOverride)
+	sess := s.deps.State.Session(sessionKey)
+	settings, origins := s.deps.ModelSnapshots.DesiredTraced(domainbackend.BackendAGY, sess)
+
+	var result catalog.ModelListResult
+	if s.deps.ModelCommands.FetchAGYModelList != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if fetched, err := s.deps.ModelCommands.FetchAGYModelList(ctx); err == nil {
+			result = fetched
+		}
+		cancel()
+	}
+	result = appmodelconfig.MergeAGYModelOptions(result, cfg)
+
+	selectedModel := appmodelconfig.FindModelEntry(result, settings.Model)
+	currentModel := textutil.FirstNonEmpty(settings.Model, "(follow AGY default)")
+	if selectedModel != nil {
+		currentModel = textutil.FirstNonEmpty(selectedModel.DisplayName, selectedModel.ID, selectedModel.Model)
+	}
+	currentEffort := textutil.FirstNonEmpty(settings.Effort, "(default)")
+	modelSource := groupSettingSourceText(origins.Model, settings.Model, "跟随 Bot 默认 (AGY 默认)")
+	effortSource := groupEffortSourceText(origins.Effort, settings.Effort, selectedModel)
+
+	elements := []map[string]any{
+		{"tag": "markdown", "content": "当前模型: `" + currentModel + "`\n模型来源: " + modelSource + "\n当前思考深度: `" + currentEffort + "`\n思考深度来源: " + effortSource + "\n\n支持从 Antigravity ACP 在线目录选择或使用 `/model set <model-id|default>`。"},
+		{"tag": "markdown", "content": "选择模型"},
+	}
+
+	modelOptions := []cards.SelectStaticOption{{
+		Text: func() string {
+			if modelOverride == "" {
+				return "当前 · 跟随 Bot 默认"
+			}
+			return "跟随 Bot 默认"
+		}(),
+		Value: appmodelconfig.DefaultOptionValue,
+	}}
+	modelInitial := appmodelconfig.DefaultOptionValue
+	seenModel := map[string]struct{}{}
+	for _, item := range result.Data {
+		id := textutil.FirstNonEmpty(strings.TrimSpace(item.ID), strings.TrimSpace(item.Model))
+		if id == "" {
+			continue
+		}
+		if _, dup := seenModel[id]; dup {
+			continue
+		}
+		seenModel[id] = struct{}{}
+		label := textutil.FirstNonEmpty(strings.TrimSpace(item.DisplayName), id)
+		if modelOverride != "" && id == modelOverride {
+			label = "当前 · " + label
+			modelInitial = id
+		}
+		modelOptions = append(modelOptions, cards.SelectStaticOption{Text: label, Value: id})
+	}
+	if modelOverride != "" && modelInitial == appmodelconfig.DefaultOptionValue {
+		modelOptions = append(modelOptions, cards.SelectStaticOption{Text: "当前 · 自定义 (`" + modelOverride + "`)", Value: modelOverride})
+		modelInitial = modelOverride
+	}
+	elements = append(elements, cards.BuildSelectStaticElement(
+		"agy_model_config_select_model",
+		"选择模型",
+		map[string]any{"action": "model.config.select_model", "session_key": sessionKey, "menu_action": "menu.model"},
+		modelOptions,
+		modelInitial,
+	))
+
+	effortOptions := []cards.SelectStaticOption{{
+		Text: func() string {
+			if effortOverride == "" {
+				return "当前 · 跟随 Bot 默认"
+			}
+			return "跟随 Bot 默认"
+		}(),
+		Value: appmodelconfig.DefaultOptionValue,
+	}}
+	effortInitial := appmodelconfig.DefaultOptionValue
+	if effortOverride != "" {
+		effortInitial = effortOverride
+	}
+	for _, effort := range config.SupportedAGYEfforts() {
+		label := effort
+		if effortOverride != "" && effort == effortOverride {
+			label = "当前 · " + label
+		}
+		effortOptions = append(effortOptions, cards.SelectStaticOption{Text: label, Value: effort})
+	}
+	elements = append(elements,
+		map[string]any{"tag": "markdown", "content": "选择思考深度"},
+		cards.BuildSelectStaticElement(
+			"agy_model_config_select_effort",
+			"选择思考深度",
+			map[string]any{"action": "model.config.select_effort", "session_key": sessionKey, "menu_action": "menu.model"},
+			effortOptions,
+			effortInitial,
+		),
+	)
+	elements = append(elements, appmodelconfig.RenderAGYModelOptionConfigElements(cfg, sessionKey, "menu.model")...)
+	return appmenuutil.MarkdownPageCard{
+		Node: "menu.model", SessionKey: sessionKey, Title: "模型配置", Color: "blue",
+		Elements: elements,
+		Tail:     []map[string]any{{"tag": "markdown", "content": s.modelConfigStatus(sessionKey)}},
+	}.Render()
+}
+
 func (s bindingService) renderBindingAuxiliaryModelConfigCard(sessionKey string, binding *state.AgentBinding) (map[string]any, error) {
 	cfg := configReadCopy(s.deps.Config, s.deps.ConfigMu)
 	if binding == nil {
@@ -501,7 +614,7 @@ func (s bindingService) completeModelOption(action *feishu.CardAction, sessionKe
 		if err := service.UpdateCodexModelOptionsConfig(value, add); err != nil {
 			return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: err.Error()}}, nil
 		}
-	case domainbackend.BackendClaude, domainbackend.BackendDSH:
+	case domainbackend.BackendClaude, domainbackend.BackendDSH, domainbackend.BackendAGY:
 		if err := service.UpdateClaudeModelOptionsConfig(value, add); err != nil {
 			return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "error", Content: err.Error()}}, nil
 		}
@@ -539,7 +652,7 @@ func (s bindingService) commandModelOption(msg *feishu.InboundMessage, args []st
 		if err := service.UpdateCodexModelOptionsConfig(value, add); err != nil {
 			return err
 		}
-	case domainbackend.BackendClaude, domainbackend.BackendDSH:
+	case domainbackend.BackendClaude, domainbackend.BackendDSH, domainbackend.BackendAGY:
 		if err := service.UpdateClaudeModelOptionsConfig(value, add); err != nil {
 			return err
 		}
@@ -667,6 +780,8 @@ func backendLabel(backend string) string {
 		return "Claude"
 	case domainbackend.BackendDSH:
 		return "DSH"
+	case domainbackend.BackendAGY:
+		return "AGY"
 	default:
 		return strings.TrimSpace(backend)
 	}

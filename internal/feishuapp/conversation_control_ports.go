@@ -49,6 +49,12 @@ func (r conversationRuntimeControl) Interrupted(key string, sess *conversation.S
 	}
 	return selected.ClearActiveOperationsAfterInterruptContext(backendRuntimeContextForApp(deps), key, sess)
 }
+func (r conversationRuntimeControl) ClearOrphaned(key string, sess *conversation.Session) *conversation.Session {
+	if r.conversations == nil {
+		return sess
+	}
+	return r.conversations.ClearInterruptedOperations(key, sess)
+}
 func (r conversationRuntimeControl) Interrupt(ctx context.Context, key string, sess *conversation.Session) error {
 	return interruptConversation(r.conversations, r.runtime, ctx, key, sess)
 }

@@ -34,6 +34,13 @@ type DSHReplyClient interface {
 	CancelPending(requestID, reason string) error
 }
 
+// AGYReplyClient is the narrow interface for AGY ACP pending operations.
+type AGYReplyClient interface {
+	ResolveApproval(requestID, decision string) error
+	ResolveUserInput(requestID string, answers map[string]string) error
+	CancelPending(requestID, reason string) error
+}
+
 // ---------- Unsupported ----------
 
 type unsupportedAdapter struct {
@@ -347,6 +354,88 @@ func (dshAdapter) ReplyElicitationURL(*state.PendingRequest, string) (string, er
 
 func (d dshAdapter) CancelPending(pending *state.PendingRequest) error {
 	return d.client.CancelPending(strings.TrimSpace(pending.ID), "cancelled by user")
+}
+
+// ---------- AGY ----------
+
+type agyAdapter struct {
+	client AGYReplyClient
+	kind_  string
+}
+
+// NewAGYAdapter returns a interactionapp.BackendReply for the AGY backend.
+func NewAGYAdapter(client AGYReplyClient, backendKind string) interactionapp.BackendReply {
+	return agyAdapter{client: client, kind_: backendKind}
+}
+
+func (a agyAdapter) Kind() string { return a.kind_ }
+
+func (a agyAdapter) ReplyApproval(pending *state.PendingRequest, actionName string, _ json.RawMessage) error {
+	switch strings.TrimSpace(actionName) {
+	case "approve", "approval.command.accept", "approval.file.accept", "approval.permissions.accept_turn":
+		return a.client.ResolveApproval(strings.TrimSpace(pending.ID), "allow_once")
+	case "approve_session", "approval.command.accept_session", "approval.file.accept_session", "approval.permissions.accept_session":
+		return a.client.ResolveApproval(strings.TrimSpace(pending.ID), "allow_always")
+	case "decline", "approval.command.decline", "approval.file.decline", "approval.permissions.decline":
+		return a.client.ResolveApproval(strings.TrimSpace(pending.ID), "reject_once")
+	case "cancel", "approval.command.cancel", "approval.file.cancel":
+		return a.client.ResolveApproval(strings.TrimSpace(pending.ID), "cancel")
+	default:
+		return fmt.Errorf("unsupported agy approval action %q", actionName)
+	}
+}
+
+func (a agyAdapter) ReplyQuickUserInput(pending *state.PendingRequest, payload interaction.ToolUserInputPayload, questionID, answer string) (string, error) {
+	answers, _, err := claudesupport.ClaudeAnswersFromSelections(payload, map[string]string{
+		strings.TrimSpace(questionID): strings.TrimSpace(answer),
+	})
+	if err != nil {
+		return "", interactionapp.Warning{Message: err.Error()}
+	}
+	summary := strings.TrimSpace(answer)
+	for _, q := range payload.Questions {
+		if strings.TrimSpace(q.ID) == strings.TrimSpace(questionID) {
+			summary = pendingforms.ToolUserInputSummaryText(q, []string{answer}, q.IsSecret)
+			break
+		}
+	}
+	return summary, a.client.ResolveUserInput(strings.TrimSpace(pending.ID), answers)
+}
+
+func (a agyAdapter) ReplyFormUserInput(pending *state.PendingRequest, payload interaction.ToolUserInputPayload, selections map[string]string) (string, error) {
+	answers, summary, err := claudesupport.ClaudeAnswersFromSelections(payload, selections)
+	if err != nil {
+		return "", interactionapp.Warning{Message: err.Error()}
+	}
+	return summary, a.client.ResolveUserInput(strings.TrimSpace(pending.ID), answers)
+}
+
+func (a agyAdapter) ReplyTextUserInput(pending *state.PendingRequest, payload interaction.ToolUserInputPayload, text string) (string, error) {
+	answers, summary, err := claudesupport.ParseClaudeToolUserInputResponse(strings.TrimSpace(text), payload)
+	if err != nil {
+		return "", err
+	}
+	return summary, a.client.ResolveUserInput(strings.TrimSpace(pending.ID), answers)
+}
+
+func (agyAdapter) ReplyElicitationAction(*state.PendingRequest, string) error {
+	return fmt.Errorf("agy backend does not support elicitation form replies")
+}
+
+func (agyAdapter) ReplyElicitationContent(*state.PendingRequest, map[string]any) error {
+	return fmt.Errorf("agy backend does not support elicitation form replies")
+}
+
+func (agyAdapter) ReplyElicitationForm(*state.PendingRequest, interaction.ElicitationFormPayload, string) (string, error) {
+	return "", fmt.Errorf("agy backend does not support elicitation form replies")
+}
+
+func (agyAdapter) ReplyElicitationURL(*state.PendingRequest, string) (string, error) {
+	return "", fmt.Errorf("agy backend does not support elicitation url replies")
+}
+
+func (a agyAdapter) CancelPending(pending *state.PendingRequest) error {
+	return a.client.CancelPending(strings.TrimSpace(pending.ID), "cancelled by user")
 }
 
 func buildDSHUserQuestionAnswers(payload interaction.ToolUserInputPayload, byQuestion map[string]string) []dshrpc.AskUserQuestionAnswerItem {

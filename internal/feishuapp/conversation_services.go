@@ -3,6 +3,7 @@ package feishuapp
 import (
 	"context"
 	backendadapter "feidex/internal/adapter/backend"
+	agyadapter "feidex/internal/adapter/backend/agy"
 	claudeadapter "feidex/internal/adapter/backend/claude"
 	codexadapter "feidex/internal/adapter/backend/codex"
 	dshadapter "feidex/internal/adapter/backend/dsh"
@@ -35,6 +36,7 @@ type ConversationPortInputs struct {
 	ConversationConfiguration conversation.Configuration
 	ContinueClaude            func(string, string) error
 	ContinueDSH               func(string, string) error
+	ContinueAGY               func(string, string) error
 }
 
 func ConversationPorts(inputs ConversationPortInputs) conversation.Dependencies {
@@ -59,6 +61,7 @@ func ConversationPorts(inputs ConversationPortInputs) conversation.Dependencies 
 	deps.Gateway = backendadapter.ConversationGateway{Selected: deps.Backend, Gateways: map[string]conversation.Gateway{
 		domainbackend.BackendClaude: claudeadapter.ConversationGateway{Client: func() claudeadapter.ConversationClient { return runtime.currentClaudeCore() }, Continue: inputs.ContinueClaude},
 		domainbackend.BackendDSH:    dshadapter.ConversationGateway{Client: func() dshadapter.ConversationClient { return runtime.currentDSHCore() }, Continue: inputs.ContinueDSH},
+		domainbackend.BackendAGY:    agyadapter.ConversationGateway{Client: func() agyadapter.ConversationClient { return runtime.currentAGYCore() }, Continue: inputs.ContinueAGY},
 		domainbackend.BackendCodex: codexadapter.ConversationGateway{
 			Client:        func() (codexadapter.ConversationClient, error) { return runtime.requireCodexClient() },
 			Configuration: inputs.ConversationConfiguration,
@@ -100,6 +103,8 @@ func renderThreadsCard(inputs threadCardInputs, key string, all bool) (map[strin
 		return threadview.RenderClaudeThreadsCard(key, sess, ws, inputs.Backend(), inputs.Config.Claude, items, all)
 	case domainbackend.BackendDSH:
 		return threadview.RenderDSHThreadsCard(key, sess, ws, inputs.Backend(), inputs.Config.DSH, items, all)
+	case domainbackend.BackendAGY:
+		return threadview.RenderAGYThreadsCard(key, sess, ws, inputs.Backend(), inputs.Config.AGY, items, all)
 	default:
 		return threadview.RenderCodexThreadsCard(key, sess, *ws, inputs.Backend(), items, all)
 	}
@@ -145,7 +150,7 @@ func ConversationRecoveryPorts(
 		if owner != nil {
 			currentView.backend = owner.Backend()
 		}
-		if b := currentView.configuredBackend(); b == domainbackend.BackendClaude || b == domainbackend.BackendDSH {
+		if b := currentView.configuredBackend(); b == domainbackend.BackendClaude || b == domainbackend.BackendDSH || b == domainbackend.BackendAGY {
 			return conversation.RecoveryEndpoint{LazyResume: true}, nil
 		}
 		client, err := runtime.requireCodexClient()

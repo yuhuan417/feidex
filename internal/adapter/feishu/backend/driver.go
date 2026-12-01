@@ -179,6 +179,8 @@ func DriverForKind(kind string) Driver {
 		return claudeDriver{}
 	case domainbackend.BackendDSH:
 		return dshDriver{}
+	case domainbackend.BackendAGY:
+		return agyDriver{}
 	default:
 		return unsupportedDriver{rawKind: strings.TrimSpace(kind)}
 	}
@@ -187,6 +189,7 @@ func DriverForKind(kind string) Driver {
 type codexDriver struct{}
 type claudeDriver struct{}
 type dshDriver struct{}
+type agyDriver struct{}
 
 type backendRuntimeDriver struct {
 	displayName string

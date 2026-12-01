@@ -45,6 +45,10 @@ func (g ConversationGateway) List(ctx context.Context, ws *workspace.Workspace, 
 		if strings.TrimSpace(item.SessionID) == "" {
 			continue
 		}
+		itemCwd := strings.TrimSpace(item.CWD)
+		if !all && cwd != "" && !conversation.SameWorkspaceCWD(itemCwd, cwd) {
+			continue
+		}
 		name := strings.TrimSpace(item.Title)
 		if name == "" {
 			name = "DSH 会话"
@@ -57,11 +61,12 @@ func (g ConversationGateway) List(ctx context.Context, ws *workspace.Workspace, 
 			ID:        strings.TrimSpace(item.SessionID),
 			Name:      name,
 			Preview:   preview,
-			Cwd:       strings.TrimSpace(item.CWD),
+			Cwd:       itemCwd,
 			UpdatedAt: item.UpdatedAt / 1000,
 			Source:    "dsh-web",
 		})
 	}
+	conversation.SortThreadsByUpdated(entries)
 	return entries, nil
 }
 

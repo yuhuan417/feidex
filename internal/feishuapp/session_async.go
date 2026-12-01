@@ -3,6 +3,7 @@ package feishuapp
 import (
 	"strings"
 
+	"feidex/internal/domain/identity"
 	frontendruntime "feidex/internal/runtime"
 )
 
@@ -36,5 +37,9 @@ func runSessionOnActor(actors *frontendruntime.SessionActors, sessionKey string,
 		fn()
 		return
 	}
-	actors.Run("session:"+strings.TrimSpace(sessionKey), fn)
+	key := strings.TrimSpace(sessionKey)
+	if canonical := identity.CanonicalSessionKey("", key); canonical != "" {
+		key = canonical
+	}
+	actors.Run("session:"+key, fn)
 }

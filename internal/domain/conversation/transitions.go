@@ -550,7 +550,7 @@ func FindPendingSubmissionOperationByThread(sess *Session, threadID string) *Ses
 
 func normalizeBackend(value string) string {
 	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "codex", "claude", "dsh":
+	case "codex", "claude", "dsh", "agy":
 		return strings.ToLower(strings.TrimSpace(value))
 	default:
 		return ""

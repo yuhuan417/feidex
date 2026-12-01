@@ -44,7 +44,7 @@ func runFeishuSetup(mode config.FeishuSetupMode, args []string) int {
 	timeout := fs.Int("timeout", 600, "registration timeout in seconds")
 	qrImage := fs.String("qr-image", "", "optional PNG path for saved QR code")
 	frontendID := fs.String("frontend-id", "", "add or update a [[frontend]] entry instead of top-level [feishu]")
-	backend := fs.String("backend", "", "backend for the new frontend (codex, claude, or dsh)")
+	backend := fs.String("backend", "", "backend for the new frontend (codex, claude, dsh, or agy)")
 	if err := fs.Parse(args); err != nil {
 		return 1
 	}
@@ -72,7 +72,7 @@ func runFeishuSetup(mode config.FeishuSetupMode, args []string) int {
 
 func printFeishuUsage() {
 	fmt.Println(`Usage:
-  feidex feishu setup [--config config.toml] [--frontend-id id] [--backend codex|claude|dsh] [--domain feishu|lark]
-  feidex feishu new [--config config.toml] [--frontend-id id] [--backend codex|claude|dsh]
-  feidex feishu bind --app app_id:app_secret [--config config.toml] [--frontend-id id] [--backend codex|claude|dsh] [--domain feishu|lark]`)
+  feidex feishu setup [--config config.toml] [--frontend-id id] [--backend codex|claude|dsh|agy] [--domain feishu|lark]
+  feidex feishu new [--config config.toml] [--frontend-id id] [--backend codex|claude|dsh|agy]
+  feidex feishu bind --app app_id:app_secret [--config config.toml] [--frontend-id id] [--backend codex|claude|dsh|agy] [--domain feishu|lark]`)
 }

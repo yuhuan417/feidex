@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	agyadapter "feidex/internal/adapter/backend/agy"
 	claudecatalog "feidex/internal/adapter/backend/claude/catalog"
 	codexadapter "feidex/internal/adapter/backend/codex"
 	dshadapter "feidex/internal/adapter/backend/dsh"
@@ -22,6 +23,7 @@ type HistoryDependencies struct {
 	Backend       func() string
 	CodexClient   func() codexadapter.RPCClient
 	DSHClient     func() dshadapter.SessionReadClient
+	AGYClient     func() agyadapter.SessionReadClient
 	Context       func() context.Context
 	Outbound      historycards.Outbound
 	SessionKey    func(*feishu.InboundMessage) string
@@ -36,6 +38,7 @@ func NewHistory(deps HistoryDependencies) historycards.Service {
 			backend.BackendCodex:  currentCodexHistory{client: deps.CodexClient},
 			backend.BackendClaude: claudecatalog.HistoryReader{},
 			backend.BackendDSH:    dshadapter.HistoryReader{Client: deps.DSHClient},
+			backend.BackendAGY:    agyadapter.HistoryReader{Client: deps.AGYClient},
 		},
 	}
 	return historycards.NewService(historycards.Dependencies{

@@ -13,6 +13,7 @@ const (
 	BackendKeyCodex  = appruntime.BackendKeyCodex
 	BackendKeyClaude = appruntime.BackendKeyClaude
 	BackendKeyDSH    = appruntime.BackendKeyDSH
+	BackendKeyAGY    = appruntime.BackendKeyAGY
 )
 
 // BackendUpgradeSnapshot is the upgrade state for a backend.

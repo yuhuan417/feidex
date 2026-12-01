@@ -42,6 +42,7 @@ func CompactionPorts(contextFn func() context.Context, st *appstate.Store, owner
 			},
 			client: runtime.requireCodexClient,
 			dsh:    runtime.currentDSHCore,
+			agy:    runtime.currentAGYCore,
 		},
 		Notices: func(ctx context.Context, sess *conversation.Session, text string) {
 			if noticesEnabled && sess.ChatID != "" {
@@ -59,19 +60,32 @@ type compactGateway struct {
 	backend func() string
 	client  func() (CodexClient, error)
 	dsh     func() DSHCore
+	agy     func() AGYCore
 }
 
 func (g compactGateway) IsSynchronous() bool {
-	return g.backend != nil && g.backend() == domainbackend.BackendDSH
+	if g.backend == nil {
+		return false
+	}
+	b := g.backend()
+	return b == domainbackend.BackendDSH || b == domainbackend.BackendAGY
 }
 
 func (g compactGateway) StartCompaction(ctx context.Context, threadID string) error {
-	if g.backend != nil && g.backend() == domainbackend.BackendDSH {
-		if g.dsh == nil || g.dsh() == nil {
-			return fmt.Errorf("DSH runtime unavailable")
+	if g.backend != nil {
+		switch g.backend() {
+		case domainbackend.BackendDSH:
+			if g.dsh == nil || g.dsh() == nil {
+				return fmt.Errorf("DSH runtime unavailable")
+			}
+			_, err := g.dsh().Compact(ctx, threadID)
+			return err
+		case domainbackend.BackendAGY:
+			if g.agy == nil || g.agy() == nil {
+				return fmt.Errorf("AGY runtime unavailable")
+			}
+			return g.agy().Compact(ctx, threadID)
 		}
-		_, err := g.dsh().Compact(ctx, threadID)
-		return err
 	}
 	client, err := g.client()
 	if err != nil {

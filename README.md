@@ -1,13 +1,13 @@
 # Feidex
 
-> 把你的编码 Agent 装进飞书 —— 在手机上随时发起、续聊和审批 Codex / Claude Code / DeepSeek Harness (DSH) 的任务。
+> 把你的编码 Agent 装进飞书 —— 在手机上随时发起、续聊和审批 Codex / Claude Code / DeepSeek Harness (DSH) / Antigravity (AGY) 的任务。
 
-**不用守在终端前，也不用开电脑。** Feidex 把跑在你本机或服务器上的 **Codex App Server / Claude Code / DeepSeek Harness (`dsh web`)** 接到**飞书消息流**上：通勤路上甩一句需求、午饭时审一个改动、睡前看一眼跑完没有 —— 编码 Agent 就在你的聊天框里待命。
+**不用守在终端前，也不用开电脑。** Feidex 把跑在你本机或服务器上的 **Codex App Server / Claude Code / DeepSeek Harness (`dsh web`) / Antigravity (`agy acp`)** 接到**飞书消息流**上：通勤路上甩一句需求、午饭时审一个改动、睡前看一眼跑完没有 —— 编码 Agent 就在你的聊天框里待命。
 
 它不是又一个通用聊天机器人，而是专注做一件事：**让你用飞书对话来驱动真实的编码 Agent**。
 
-- 💬 **像聊天一样发任务** —— 一条消息就能让 Codex / Claude / DSH 开干，回复消息即可多轮续聊与实时 steer
-- 🔀 **三个后端，随时切换** —— Codex、Claude Code 与 DeepSeek Harness (`dsh`) 并存，`/backend` 一键切换，无需重启；DSH 支持与 `dsh web` 实时双向共享对话记录
+- 💬 **像聊天一样发任务** —— 一条消息就能让 Codex / Claude / DSH / AGY 开干，回复消息即可多轮续聊与实时 steer
+- 🔀 **四个后端，随时切换** —— Codex、Claude Code、DeepSeek Harness (`dsh`) 与 Antigravity (`agy`) 并存，`/backend` 一键切换，无需重启；DSH 与 `dsh web`、AGY 与本地 `agy` CLI 分别共享对话记录
 - ✅ **重要操作你说了算** —— 命令 / 文件变更 / 权限改动都先弹卡片审批，手机上点一下即可
 - 📂 **多工作区、多项目** —— clone 或 Git worktree 即建工作区，同一项目可给不同 bot / 群聊隔离目录
 - 🚀 **真正能长跑** —— Linux daemon 后台常驻，`/upgrade` 一键自升级，掉线自动回退
@@ -17,7 +17,7 @@
 ## 特性亮点
 
 - **飞书接入** —— 单聊 / 群聊（可配置仅 `@bot` 响应）、回复树内会话连续性，单进程可接多个 bot；也支持 Lark 国际版（`domain` 切换）
-- **三后端** —— Codex（thread/turn）、Claude（session/conversation）与 DeepSeek Harness (`dsh`，通过 Web Bridge 插件与 `dsh web` 双向共享会话) 并存，`/backend` 在线切换无需重启
+- **四后端** —— Codex（thread/turn）、Claude（session/conversation）、DeepSeek Harness (`dsh`，通过 Web Bridge 插件与 `dsh web` 双向共享会话) 与 Antigravity (`agy`，通过 `agy acp --stdio` 与本地 `agy` CLI 共享会话) 并存，`/backend` 在线切换无需重启
 - **会话与队列** —— 新消息排队、回复消息 steer 到当前 turn、失败自动回退、暂存附件、auto-retry
 - **审批与表单** —— 命令 / 文件变更 / 权限审批，同步与异步问题表单、手机友好的 quick-card；异步问题在任务继续运行时独立保留
 - **工作区管理** —— 多 workspace，支持克隆 / worktree / 删除 / 切换，群聊里每个 bot 在每个群可绑定不同工作区

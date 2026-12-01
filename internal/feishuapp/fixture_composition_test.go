@@ -2,6 +2,7 @@ package feishuapp
 
 import (
 	"context"
+	agyadapter "feidex/internal/adapter/backend/agy"
 	codexadapter "feidex/internal/adapter/backend/codex"
 	dshadapter "feidex/internal/adapter/backend/dsh"
 	configadapter "feidex/internal/adapter/config"
@@ -56,6 +57,7 @@ import (
 	"feidex/internal/domain/identity"
 	"feidex/internal/feishu"
 	"feidex/internal/runtime"
+	agyruntime "feidex/internal/runtime/agy"
 	clauderuntime "feidex/internal/runtime/claude"
 	codexruntime "feidex/internal/runtime/codex"
 	dshruntime "feidex/internal/runtime/dsh"
@@ -125,7 +127,7 @@ func prepareTestApp(a *Frontend) *Frontend {
 	}), Effects: newEffectRunner(a.runtimeOwner)}}
 	a.bindings.WorkspaceSelection = workspaceapp.SelectionService{Frontend: identity.FrontendID(a.FrontendID()), Repository: scoped.WorkspaceSelections{Store: a.State()}, DefaultWorkspaceID: DefaultWorkspaceID(a.Config(), a.ConfigMu())}
 	a.bindings.GoalManagement = &goal.Management{Tracker: a.bindings.Goals, Context: a.Context, Gateway: func() (goal.Gateway, error) {
-		return RequireGoalGateway(a.configView().configuredBackend(), runtimeViewOf(a.runtimeOwner).getCodex(), runtimeViewOf(a.runtimeOwner).currentDSHCore())
+		return RequireGoalGateway(a.configView().configuredBackend(), runtimeViewOf(a.runtimeOwner).getCodex(), runtimeViewOf(a.runtimeOwner).currentDSHCore(), runtimeViewOf(a.runtimeOwner).currentAGYCore())
 	}}
 	a.bindings.SubmissionLookup = submission.SubmissionLookupService{State: a.State(), Runtime: a.runtimeOwner.TurnBindings}
 	a.bindings.SubmissionStatus = submission.StatusService{Lookup: a.bindings.SubmissionLookup, Repository: a.State()}
@@ -141,6 +143,18 @@ func prepareTestApp(a *Frontend) *Frontend {
 		return dshruntime.NewService(DSHRuntimePorts(inputs))
 	}
 	a.bindings.DSHStatus = BuildDSHStatus(DSHStatusInputs{
+		Config: a.Config(), RuntimeOwner: a.runtimeOwner, Context: a.Context,
+		FrontendID: a.FrontendID(), EffectRunner: *a.runtimeOwner.EffectRunner,
+		AsyncRunner: a.asyncRunner, MakeSessionKey: SessionKeyBuilder(a.FrontendID()),
+		ReplyInThread: false,
+	})
+	agyRuntimeInputs := &AGYRuntimePortInputs{}
+	a.bindings.AGYFactory = func(cfg config.AGYConfig) AGYCore {
+		inputs := *agyRuntimeInputs
+		inputs.Config = cfg
+		return agyruntime.NewService(AGYRuntimePorts(inputs))
+	}
+	a.bindings.AGYStatus = BuildAGYStatus(AGYStatusInputs{
 		Config: a.Config(), RuntimeOwner: a.runtimeOwner, Context: a.Context,
 		FrontendID: a.FrontendID(), EffectRunner: *a.runtimeOwner.EffectRunner,
 		AsyncRunner: a.asyncRunner, MakeSessionKey: SessionKeyBuilder(a.FrontendID()),
@@ -288,6 +302,7 @@ func prepareTestApp(a *Frontend) *Frontend {
 		a.runtimeOwner.Lifecycle.Context, *a.runtimeOwner.EffectRunner,
 		SessionKeyBuilder(a.FrontendID()), func(string) bool { return false },
 		func() dshadapter.SessionReadClient { return runtimeViewOf(a.runtimeOwner).currentDSHCore() },
+		func() agyadapter.SessionReadClient { return runtimeViewOf(a.runtimeOwner).currentAGYCore() },
 	)
 	bindingScope := NewBindingScope(a.State(), a.configView().normalizeSessionKey, a.bindings.Primary, a.FrontendID())
 	commandRegistry := &CommandRegistry{}
@@ -332,7 +347,7 @@ func prepareTestApp(a *Frontend) *Frontend {
 	a.bindings.PermissionSettings = threadsettings.PermissionService{
 		Settings: a.bindings.ThreadSettings,
 		Source:   configadapter.ThreadPermissionRepository{Source: configSource, Scope: a.State(), Backend: permissionBackend},
-		Runtime:  PermissionRuntime(permissionBackend, a.runtimeOwner.ClaudeCore, a.runtimeOwner.DSHCore),
+		Runtime:  PermissionRuntime(permissionBackend, a.runtimeOwner.ClaudeCore, a.runtimeOwner.DSHCore, a.runtimeOwner.AGYCore),
 		Tasks:    PermissionTasks(&a.runtimeOwner.Lifecycle, a.runtimeOwner.SessionActors, a.asyncRunner),
 		Failure:  PermissionFailure(permissionMenuRenderer, a.FrontendID(), *a.runtimeOwner.EffectRunner),
 		Context:  a.Context,
@@ -529,6 +544,7 @@ func prepareTestApp(a *Frontend) *Frontend {
 		ConversationConfiguration: a.bindings.ConversationConfiguration,
 		ContinueClaude:            a.bindings.Continuation.ContinueClaudeSessionWithText,
 		ContinueDSH:               a.bindings.Continuation.ContinueDSHSessionWithText,
+		ContinueAGY:               a.bindings.Continuation.ContinueAGYSessionWithText,
 	})}
 	workspaceCommandDependencies := BuildWorkspaceCommandDependencies(WorkspaceCommandInputs{
 		Runtime: a.BackendRuntimeDeps(), Store: a.store, WorkspaceSelection: a.bindings.WorkspaceSelection,
@@ -667,6 +683,7 @@ func prepareTestApp(a *Frontend) *Frontend {
 			ScopedRoutingConfiguration: a.bindings.ScopedRoutingConfiguration, ServiceTier: a.bindings.ServiceTier,
 			Debug: a.bindings.Debug, BackendUpgrades: a.bindings.BackendUpgrades,
 			DSHStatus:           a.bindings.DSHStatus,
+			AGYStatus:           a.bindings.AGYStatus,
 			UpgradePresentation: a.bindings.UpgradePresentation, Upgrades: a.bindings.Upgrades,
 			State: a.State(), Config: a.Config(), ConfiguredBackend: configuredBackend,
 			MakeSessionKey: SessionKeyBuilder(a.FrontendID()), NormalizeSessionKey: a.configView().normalizeSessionKey,
@@ -699,7 +716,7 @@ func prepareTestApp(a *Frontend) *Frontend {
 			Upgrades: a.bindings.Upgrades, BackendUpgrades: a.bindings.BackendUpgrades,
 			BackendActions: a.bindings.BackendActions,
 		}, SystemCardActionInputs{
-			Debug: a.bindings.Debug, BackendUpgrades: a.bindings.BackendUpgrades, DSHStatus: a.bindings.DSHStatus,
+			Debug: a.bindings.Debug, BackendUpgrades: a.bindings.BackendUpgrades, DSHStatus: a.bindings.DSHStatus, AGYStatus: a.bindings.AGYStatus,
 			BackendActions: a.bindings.BackendActions, CompleteMenuCommand: a.bindings.MenuCommands.Complete,
 		}, MenuCoreCardActionInputs{
 			Backend: configuredBackend, State: a.State(), Renderer: a.Feishu(),
@@ -804,6 +821,23 @@ func prepareTestApp(a *Frontend) *Frontend {
 	}
 	*autoRetryRuntimeDeps = a.BackendRuntimeDeps()
 	*dshRuntimeInputs = DSHRuntimePortInputs{
+		Runtime:               a.BackendRuntimeDeps(),
+		Feishu:                a.Feishu(),
+		PendingCards:          pendingCards,
+		PendingReplies:        a.bindings.PendingReplies,
+		SubmissionLookup:      a.bindings.SubmissionLookup,
+		ModelSnapshots:        a.bindings.ModelSnapshots,
+		ModelAcknowledgements: a.bindings.ModelAcknowledgements,
+		ItemContext:           a.bindings.ItemContext,
+		TurnPresentation:      a.bindings.TurnPresentation,
+		Turns:                 a.bindings.Turns,
+		BackendFailure:        a.bindings.BackendFailure,
+		Usage:                 a.bindings.Usage,
+		ConversationQuery:     a.bindings.ConversationQuery,
+		Conversations:         a.bindings.Conversations,
+		AsyncRunner:           a.asyncRunner,
+	}
+	*agyRuntimeInputs = AGYRuntimePortInputs{
 		Runtime:               a.BackendRuntimeDeps(),
 		Feishu:                a.Feishu(),
 		PendingCards:          pendingCards,

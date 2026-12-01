@@ -26,7 +26,7 @@ func TestAutoRetryPolicyHasOneApplicationOwner(t *testing.T) {
 		modulePath + "/internal/runtime", modulePath + "/internal/adapter",
 		modulePath + "/internal/config", modulePath + "/internal/state",
 		modulePath + "/internal/feishu", modulePath + "/internal/feishuapp",
-		modulePath + "/internal/codexrpc", modulePath + "/internal/claudecli", modulePath + "/internal/dshrpc",
+		modulePath + "/internal/codexrpc", modulePath + "/internal/claudecli", modulePath + "/internal/dshrpc", modulePath + "/internal/agyrpc",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -118,7 +118,7 @@ func TestMigratedLocalFormsUseInteractionOwner(t *testing.T) {
 func TestNewBusinessOwnersRemainProtocolIndependent(t *testing.T) {
 	root := repositoryRoot(t)
 	for _, path := range []string{"internal/application/backendfailure", "internal/application/backendselection", "internal/application/plan", "internal/application/review", "internal/application/goal", "internal/application/inbound", "internal/application/interaction", "internal/application/workspace"} {
-		violations, err := importsUnder(root, path, []string{modulePath + "/internal/adapter", modulePath + "/internal/feishu", modulePath + "/internal/feishuapp", modulePath + "/internal/codexrpc", modulePath + "/internal/dshrpc", modulePath + "/internal/runtime", modulePath + "/internal/state"})
+		violations, err := importsUnder(root, path, []string{modulePath + "/internal/adapter", modulePath + "/internal/feishu", modulePath + "/internal/feishuapp", modulePath + "/internal/codexrpc", modulePath + "/internal/dshrpc", modulePath + "/internal/agyrpc", modulePath + "/internal/runtime", modulePath + "/internal/state"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -166,6 +166,7 @@ func TestInternalAppIsOnlyTheFeishuThinBoundary(t *testing.T) {
 		modulePath + "/internal/state",
 		modulePath + "/internal/codexrpc",
 		modulePath + "/internal/dshrpc",
+		modulePath + "/internal/agyrpc",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -194,6 +195,7 @@ func TestHistoryAdapterAndUseCaseBoundaries(t *testing.T) {
 		modulePath + "/internal/adapter/backend",
 		modulePath + "/internal/codexrpc",
 		modulePath + "/internal/dshrpc",
+		modulePath + "/internal/agyrpc",
 		modulePath + "/internal/runtime",
 		modulePath + "/internal/state",
 		modulePath + "/internal/app",
@@ -728,6 +730,8 @@ func TestLayerImportRules(t *testing.T) {
 			modulePath + "/internal/feishu",
 			modulePath + "/internal/codexrpc",
 			modulePath + "/internal/claudecli",
+			modulePath + "/internal/dshrpc",
+			modulePath + "/internal/agyrpc",
 			modulePath + "/internal/state",
 			modulePath + "/internal/config",
 		}},
@@ -740,6 +744,8 @@ func TestLayerImportRules(t *testing.T) {
 			modulePath + "/internal/feishu",
 			modulePath + "/internal/codexrpc",
 			modulePath + "/internal/claudecli",
+			modulePath + "/internal/dshrpc",
+			modulePath + "/internal/agyrpc",
 		}},
 		{prefix: filepath.Join("internal", "adapter"), banned: []string{
 			modulePath + "/internal/app",

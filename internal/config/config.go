@@ -24,6 +24,7 @@ type Config struct {
 	Codex      CodexConfig      `toml:"codex"`
 	Claude     ClaudeConfig     `toml:"claude"`
 	DSH        DSHConfig        `toml:"dsh"`
+	AGY        AGYConfig        `toml:"agy"`
 	Daemon     DaemonConfig     `toml:"daemon"`
 	Workspaces []Workspace      `toml:"workspace"`
 }
@@ -97,6 +98,30 @@ type DSHConfig struct {
 	AgentPreset     string   `toml:"agent_preset"`
 }
 
+type AGYConfig struct {
+	Command                    string   `toml:"command"`
+	Args                       []string `toml:"args,omitempty"`
+	Model                      string   `toml:"model"`
+	ReasoningEffort            string   `toml:"reasoning_effort"`
+	ModelOptions               []string `toml:"model_options"`
+	PermissionMode             string   `toml:"permission_mode"`
+	DangerouslySkipPermissions *bool    `toml:"dangerously_skip_permissions"`
+	Sandbox                    bool     `toml:"sandbox"`
+	ProcessPerSession          bool     `toml:"process_per_session"`
+	Agent                      string   `toml:"agent"`
+}
+
+func (c AGYConfig) SkipPermissions() bool {
+	if c.DangerouslySkipPermissions == nil {
+		return true
+	}
+	return *c.DangerouslySkipPermissions
+}
+
+func boolPtr(v bool) *bool {
+	return &v
+}
+
 type DaemonConfig struct {
 	ServiceName string `toml:"service_name"`
 }
@@ -105,6 +130,7 @@ const (
 	RuntimeBackendCodex  = "codex"
 	RuntimeBackendClaude = "claude"
 	RuntimeBackendDSH    = "dsh"
+	RuntimeBackendAGY    = "agy"
 	DefaultFrontendID    = "default"
 )
 
@@ -146,6 +172,13 @@ func Default() *Config {
 			PermissionMode:             "bypassPermissions",
 			DangerouslySkipPermissions: true,
 			PermissionPromptToolStdio:  true,
+		},
+		DSH: DSHConfig{
+			PermissionMode: "danger-full-access",
+		},
+		AGY: AGYConfig{
+			Command:                    "agy",
+			DangerouslySkipPermissions: boolPtr(true),
 		},
 		Daemon: DaemonConfig{
 			ServiceName: "feidex",
@@ -236,7 +269,30 @@ func (c *Config) Normalize(baseDir string) error {
 	c.DSH.ReasoningEffort = strings.TrimSpace(c.DSH.ReasoningEffort)
 	c.DSH.ModelOptions = normalizeStringList(c.DSH.ModelOptions)
 	c.DSH.PermissionMode = strings.TrimSpace(c.DSH.PermissionMode)
+	if c.DSH.PermissionMode == "" {
+		c.DSH.PermissionMode = "danger-full-access"
+	}
 	c.DSH.AgentPreset = strings.TrimSpace(c.DSH.AgentPreset)
+	c.AGY.Command = strings.TrimSpace(c.AGY.Command)
+	if c.AGY.Command == "" {
+		c.AGY.Command = "agy"
+	}
+	c.AGY.Args = normalizeStringList(c.AGY.Args)
+	c.AGY.Model = strings.TrimSpace(c.AGY.Model)
+	agyEffort, err := NormalizeAGYEffort(c.AGY.ReasoningEffort)
+	if err != nil {
+		return err
+	}
+	c.AGY.ReasoningEffort = agyEffort
+	c.AGY.ModelOptions = normalizeStringList(c.AGY.ModelOptions)
+	c.AGY.PermissionMode = normalizeOptionalAGYPermissionMode(c.AGY.PermissionMode)
+	if c.AGY.PermissionMode != "" && !isSupportedAGYPermissionMode(c.AGY.PermissionMode) {
+		return fmt.Errorf("unsupported agy.permission_mode %q", c.AGY.PermissionMode)
+	}
+	if c.AGY.DangerouslySkipPermissions == nil {
+		c.AGY.DangerouslySkipPermissions = boolPtr(true)
+	}
+	c.AGY.Agent = strings.TrimSpace(c.AGY.Agent)
 	level, err := NormalizeLogLevel(c.Log.Level)
 	if err != nil {
 		return err
@@ -311,6 +367,10 @@ func (c *Config) Normalize(baseDir string) error {
 			return fmt.Errorf("workspace %q has unsupported claude_permission_mode %q", ws.ID, ws.ClaudePermissionMode)
 		}
 		ws.DSHPermissionMode = strings.TrimSpace(ws.DSHPermissionMode)
+		ws.AGYPermissionMode = normalizeOptionalAGYPermissionMode(ws.AGYPermissionMode)
+		if ws.AGYPermissionMode != "" && !isSupportedAGYPermissionMode(ws.AGYPermissionMode) {
+			return fmt.Errorf("workspace %q has unsupported agy_permission_mode %q", ws.ID, ws.AGYPermissionMode)
+		}
 		if _, ok := seen[ws.ID]; ok {
 			return fmt.Errorf("duplicate workspace id %q", ws.ID)
 		}
@@ -335,9 +395,9 @@ func normalizeFeishuConfig(cfg *FeishuConfig) error {
 	}
 	cfg.Backend = normalizeBackendName(cfg.Backend)
 	switch cfg.Backend {
-	case "", RuntimeBackendCodex, RuntimeBackendClaude, RuntimeBackendDSH:
+	case "", RuntimeBackendCodex, RuntimeBackendClaude, RuntimeBackendDSH, RuntimeBackendAGY:
 	default:
-		return fmt.Errorf("unsupported feishu.backend %q; must be unset, %q, %q, or %q", cfg.Backend, RuntimeBackendCodex, RuntimeBackendClaude, RuntimeBackendDSH)
+		return fmt.Errorf("unsupported feishu.backend %q; must be unset, %q, %q, %q, or %q", cfg.Backend, RuntimeBackendCodex, RuntimeBackendClaude, RuntimeBackendDSH, RuntimeBackendAGY)
 	}
 	domain, err := normalizeFeishuDomain(cfg.Domain)
 	if err != nil {
@@ -479,6 +539,8 @@ func normalizeBackendName(value string) string {
 		return RuntimeBackendClaude
 	case RuntimeBackendDSH:
 		return RuntimeBackendDSH
+	case RuntimeBackendAGY:
+		return RuntimeBackendAGY
 	default:
 		return strings.ToLower(strings.TrimSpace(value))
 	}
@@ -541,6 +603,39 @@ func NormalizeClaudeEffort(value string) (string, error) {
 		return strings.ToLower(raw), nil
 	default:
 		return "", fmt.Errorf("unsupported claude.effort %q", raw)
+	}
+}
+
+var supportedAGYEfforts = []string{"low", "medium", "high", "xhigh"}
+
+func SupportedAGYEfforts() []string {
+	out := make([]string, len(supportedAGYEfforts))
+	copy(out, supportedAGYEfforts)
+	return out
+}
+
+func NormalizeAGYEffort(value string) (string, error) {
+	raw := strings.TrimSpace(value)
+	switch strings.ToLower(raw) {
+	case "", "default", "auto":
+		return "", nil
+	case "low", "medium", "high", "xhigh":
+		return strings.ToLower(raw), nil
+	default:
+		return "", fmt.Errorf("unsupported agy.reasoning_effort %q", raw)
+	}
+}
+
+func normalizeOptionalAGYPermissionMode(value string) string {
+	return strings.TrimSpace(value)
+}
+
+func isSupportedAGYPermissionMode(value string) bool {
+	switch strings.TrimSpace(value) {
+	case "default", "accept-edits", "auto", "plan":
+		return true
+	default:
+		return false
 	}
 }
 

@@ -21,13 +21,13 @@ type CommandFeatureInputs struct {
 	Menu, Backend, Primary, Review, Quiet, Plan, Compact, Download CommandHandler
 	History, Skills, Usage, Interrupt, Fork, New, Thread, Session  CommandHandler
 	Threads, Workspace, Model, Effort, Fast, Debug, Status, Help   CommandHandler
-	Codex, Claude, DSH, Upgrade                                    CommandHandler
+	Codex, Claude, DSH, AGY, Upgrade                               CommandHandler
 	Goal                                                           CommandRawHandler
 
-	MenuRoot, MenuTools, MenuGroupModel, MenuGroupSystem          MenuNodeRenderer
-	MenuGroupBackend, MenuCurrentBot, MenuCurrentWorkspace        MenuNodeRenderer
-	MenuThread, MenuWorkspace, MenuReview, MenuSkills             MenuNodeRenderer
-	MenuDebugLogs, MenuCodexUpgrade, MenuClaudeUpgrade, MenuDSH   MenuNodeRenderer
+	MenuRoot, MenuTools, MenuGroupModel, MenuGroupSystem                 MenuNodeRenderer
+	MenuGroupBackend, MenuCurrentBot, MenuCurrentWorkspace               MenuNodeRenderer
+	MenuThread, MenuWorkspace, MenuReview, MenuSkills                    MenuNodeRenderer
+	MenuDebugLogs, MenuCodexUpgrade, MenuClaudeUpgrade, MenuDSH, MenuAGY MenuNodeRenderer
 }
 
 func BuildFeatureRegistryInputs(inputs CommandFeatureInputs) FeatureRegistryInputs {
@@ -41,7 +41,7 @@ func BuildFeatureRegistryInputs(inputs CommandFeatureInputs) FeatureRegistryInpu
 			"session": inputs.Session, "threads": inputs.Threads, "workspace": inputs.Workspace,
 			"model": inputs.Model, "effort": inputs.Effort, "fast": inputs.Fast,
 			"debug": inputs.Debug, "status": inputs.Status, "help": inputs.Help,
-			"codex": inputs.Codex, "claude": inputs.Claude, "dsh": inputs.DSH, "upgrade": inputs.Upgrade,
+			"codex": inputs.Codex, "claude": inputs.Claude, "dsh": inputs.DSH, "agy": inputs.AGY, "upgrade": inputs.Upgrade,
 		},
 		RawCommands: map[string]CommandRawHandler{"goal": inputs.Goal},
 		Renderers: map[string]MenuNodeRenderer{
@@ -53,6 +53,7 @@ func BuildFeatureRegistryInputs(inputs CommandFeatureInputs) FeatureRegistryInpu
 			"menu.skills": inputs.MenuSkills, "menu.debug.logs": inputs.MenuDebugLogs,
 			"menu.codex_upgrade": inputs.MenuCodexUpgrade, "menu.claude_upgrade": inputs.MenuClaudeUpgrade,
 			"menu.dsh_status": inputs.MenuDSH,
+			"menu.agy_status": inputs.MenuAGY,
 		},
 	}
 }

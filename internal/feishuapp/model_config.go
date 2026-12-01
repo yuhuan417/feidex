@@ -106,6 +106,58 @@ func BuildModelCommands(inputs ModelCommandInputs) modelconfig.ModelConfigServic
 			}
 			return out, nil
 		},
+		FetchAGYModelList: func(ctx context.Context) (catalog.ModelListResult, error) {
+			core := runtimeViewOf(inputs.RuntimeOwner).currentAGYCore()
+			if core == nil {
+				return catalog.ModelListResult{}, nil
+			}
+			res, err := core.ModelCatalog(ctx, "")
+			if err != nil {
+				return catalog.ModelListResult{}, err
+			}
+			var efforts []catalog.ModelReasoningEffortEntry
+			for _, e := range res.Efforts {
+				if v := strings.TrimSpace(e.Value); v != "" {
+					efforts = append(efforts, catalog.ModelReasoningEffortEntry{
+						ReasoningEffort: v,
+						Description:     strings.TrimSpace(e.Name),
+					})
+				}
+			}
+			out := catalog.ModelListResult{}
+			if len(res.Models) > 0 {
+				for _, m := range res.Models {
+					id := strings.TrimSpace(m.Value)
+					if id == "" {
+						continue
+					}
+					out.Data = append(out.Data, catalog.ModelListEntry{
+						ID:                        id,
+						Model:                     id,
+						DisplayName:               textutil.FirstNonEmpty(strings.TrimSpace(m.Name), id),
+						Description:               strings.TrimSpace(m.Description),
+						SupportedReasoningEfforts: efforts,
+						DefaultReasoningEffort:    strings.TrimSpace(res.CurrentEffort),
+						IsDefault:                 strings.EqualFold(id, strings.TrimSpace(res.CurrentModel)),
+					})
+				}
+			} else {
+				for _, m := range res.AvailableModels {
+					id := strings.TrimSpace(m.ModelID)
+					if id == "" {
+						continue
+					}
+					out.Data = append(out.Data, catalog.ModelListEntry{
+						ID:                        id,
+						Model:                     id,
+						DisplayName:               textutil.FirstNonEmpty(strings.TrimSpace(m.Name), id),
+						Description:               strings.TrimSpace(m.Description),
+						SupportedReasoningEfforts: efforts,
+					})
+				}
+			}
+			return out, nil
+		},
 		MakeSessionKey: func(msg *feishu.InboundMessage) string {
 			return SessionKeyBuilder(inputs.FrontendID)(msg)
 		},
@@ -162,6 +214,8 @@ func (s sessionModelConfigSource) ForSession(sessionKey string) *config.Config {
 		clone.Claude.Model, clone.Claude.Effort = main.Model, main.Effort
 	case "dsh":
 		clone.DSH.Model, clone.DSH.ReasoningEffort = main.Model, main.Effort
+	case "agy":
+		clone.AGY.Model, clone.AGY.ReasoningEffort = main.Model, main.Effort
 	default:
 		clone.Codex.Model, clone.Codex.ReasoningEffort = main.Model, main.Effort
 	}

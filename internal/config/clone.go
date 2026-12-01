@@ -13,6 +13,12 @@ func Clone(c *Config) *Config {
 	next.Codex.ModelOptions = append([]string(nil), c.Codex.ModelOptions...)
 	next.Claude.ModelOptions = append([]string(nil), c.Claude.ModelOptions...)
 	next.DSH.ModelOptions = append([]string(nil), c.DSH.ModelOptions...)
+	next.AGY.ModelOptions = append([]string(nil), c.AGY.ModelOptions...)
+	next.AGY.Args = append([]string(nil), c.AGY.Args...)
+	if c.AGY.DangerouslySkipPermissions != nil {
+		v := *c.AGY.DangerouslySkipPermissions
+		next.AGY.DangerouslySkipPermissions = &v
+	}
 	for i := range next.Frontends {
 		next.Frontends[i].AllowFrom = append([]string(nil), c.Frontends[i].AllowFrom...)
 		next.Frontends[i].DebugAllowFrom = append([]string(nil), c.Frontends[i].DebugAllowFrom...)

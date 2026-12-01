@@ -121,7 +121,7 @@ func (s SelectionService) RenderBackendSelectionCard(sessionKey, notice string) 
 		lines = append(lines,
 			"",
 			"本机没有检测到可用 backend。",
-			"请先安装 `codex`、`claude` 或启动 `dsh web`，然后重新打开这张卡片。",
+			"请先安装 `codex`、`claude`、`agy` 或启动 `dsh web`，然后重新打开这张卡片。",
 		)
 	} else {
 		names := make([]string, 0, len(choices))

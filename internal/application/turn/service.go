@@ -436,6 +436,40 @@ func (w Service) FinishTurn(threadID, turnID, status string) {
 			"thread_id", threadID,
 			"turn_id", turnID,
 		)
+		removedActiveOp := false
+		if strings.TrimSpace(sessionKey) != "" {
+			_, _ = st.UpdateSession(sessionKey, func(sess *conversation.Session) {
+				if sess == nil {
+					return
+				}
+				before := len(sess.ActiveOperations)
+				beforeTurnID := strings.TrimSpace(sess.ActiveTurnID)
+				beforeSubID := strings.TrimSpace(sess.ActiveSubmissionID)
+				conversation.RemoveActiveOperation(sess, sub.ID, turnID)
+				conversation.RefreshActiveStatus(sess)
+				if len(sess.ActiveOperations) != before ||
+					strings.TrimSpace(sess.ActiveTurnID) != beforeTurnID ||
+					strings.TrimSpace(sess.ActiveSubmissionID) != beforeSubID {
+					removedActiveOp = true
+				}
+			})
+		}
+		if w.deps.Cleanup != nil {
+			w.deps.Cleanup.CleanupSubmissionRuntimeState(sub)
+		}
+		if removedActiveOp && w.deps.Queue != nil {
+			if nextSessionKey := strings.TrimSpace(w.deps.Queue.NextQueuedSessionKey(sessionKey)); nextSessionKey != "" {
+				if w.deps.RunSessionAsync != nil {
+					w.deps.RunSessionAsync(nextSessionKey, func() {
+						w.deps.Queue.StartNextSubmissionAsync(nextSessionKey, "finishTurnFinalizedCleanup")
+					})
+				} else {
+					w.deps.Runtime.RunAsync(func() {
+						w.deps.Queue.StartNextSubmissionAsync(nextSessionKey, "finishTurnFinalizedCleanup")
+					})
+				}
+			}
+		}
 		return
 	}
 
@@ -489,32 +523,34 @@ func (w Service) FinishTurn(threadID, turnID, status string) {
 	// below, otherwise the newly started submission (which shares the same
 	// thread) would be picked up by a post-hoc steer scan and incorrectly
 	// finalized as "completed", clearing the session to idle.
-	for _, op := range updatedSess.ActiveOperations {
-		if strings.TrimSpace(op.ThreadID) != threadID {
-			continue
-		}
-		opTurnID := strings.TrimSpace(op.TurnID)
-		if opTurnID != "" && opTurnID == turnID {
-			continue
-		}
-		steerSub := st.Submission(strings.TrimSpace(op.SubmissionID))
-		if steerSub == nil || steerSub.Finalized {
-			continue
-		}
-		_ = st.FinalizeSubmission(steerSub.ID, domainturn.CompletionStatus(status).String())
-		w.deps.Reactions.ClearSubmissionProcessingReactions(steerSub)
-		if _, err := st.UpdateSession(sessionKey, func(s *conversation.Session) {
-			if s == nil {
-				return
+	if updatedSess != nil {
+		for _, op := range updatedSess.ActiveOperations {
+			if strings.TrimSpace(op.ThreadID) != threadID {
+				continue
 			}
-			conversation.RemoveActiveOperation(s, steerSub.ID, opTurnID)
-			conversation.RefreshPendingStatus(s)
-		}); err != nil {
-			slog.Error("finishTurn steer cleanup session update failed",
-				"session_key", sessionKey,
-				"steer_submission_id", steerSub.ID,
-				"error", err,
-			)
+			opTurnID := strings.TrimSpace(op.TurnID)
+			if opTurnID != "" && opTurnID == turnID {
+				continue
+			}
+			steerSub := st.Submission(strings.TrimSpace(op.SubmissionID))
+			if steerSub == nil || steerSub.Finalized {
+				continue
+			}
+			_ = st.FinalizeSubmission(steerSub.ID, domainturn.CompletionStatus(status).String())
+			w.deps.Reactions.ClearSubmissionProcessingReactions(steerSub)
+			if _, err := st.UpdateSession(sessionKey, func(s *conversation.Session) {
+				if s == nil {
+					return
+				}
+				conversation.RemoveActiveOperation(s, steerSub.ID, opTurnID)
+				conversation.RefreshActiveStatus(s)
+			}); err != nil {
+				slog.Error("finishTurn steer cleanup session update failed",
+					"session_key", sessionKey,
+					"steer_submission_id", steerSub.ID,
+					"error", err,
+				)
+			}
 		}
 	}
 	// Re-read session after steer cleanup to get accurate status for

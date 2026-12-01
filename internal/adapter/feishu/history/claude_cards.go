@@ -24,6 +24,8 @@ func renderClaudePage(sessionKey string, view historyapp.Page) map[string]any {
 		noun := "Claude"
 		if view.Backend == "dsh" {
 			noun = "DSH"
+		} else if view.Backend == "agy" {
+			noun = "AGY"
 		}
 		bodyLines = append(bodyLines, "", "这个 "+noun+" session 暂无可展示的 turn 记录。")
 	} else {

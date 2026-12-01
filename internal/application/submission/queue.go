@@ -15,6 +15,7 @@ import (
 	"feidex/internal/textutil"
 	"fmt"
 	"log/slog"
+	"os"
 	"strings"
 	"time"
 
@@ -71,6 +72,7 @@ type Dependencies struct {
 	ClaudeClient                       func() QueueClaudeClient
 	ClaudePrompt                       func(*domainsubmission.Submission) string
 	DSHClient                          func() QueueDSHClient
+	AGYClient                          func() QueueAGYClient
 	AgentBinding                       func(chatType, chatID string) *routing.AgentBinding
 	AgentBindingByID                   func(id string) *routing.AgentBinding
 	ModelSettings                      ModelSettings
@@ -210,6 +212,13 @@ type QueueDSHClient interface {
 	StartSteerTurn(ctx context.Context, sessionKey, submissionID, sessionID, expectedTurnID, prompt string, imagePaths []string) error
 }
 
+// QueueAGYClient is the narrow AGY runtime interface required by SubmissionQueueService.
+type QueueAGYClient interface {
+	EnsureSession(ctx context.Context, sessionKey string, ws *workspace.Workspace, resumeSessionID, model string) (string, error)
+	StartTurn(ctx context.Context, sessionKey, threadID, turnID, prompt string, imagePaths []string) error
+	StartSteerTurn(ctx context.Context, sessionKey, threadID, turnID, prompt, steerSubmissionID string, imagePaths []string) error
+}
+
 // QueueInflightMode represents the inflight mode for session submissions.
 type QueueInflightMode = int
 
@@ -315,18 +324,48 @@ func (s SubmissionQueueService) EnqueueSubmission(msg *application.InboundMessag
 		sourceRootMessageIDs = UniqueStrings(append(sourceRootMessageIDs, StagedImageRootMessageIDs(stagedImages)...))
 	}
 	mode := a.ConfiguredInflightMode()
-	hasInFlight := conversation.HasInFlightSubmission(sess)
-	queueLenBefore := len(sess.Queue)
-	autoRetryBlocked := s.hasAutoRetryWorkAhead(appState, sess)
-	serialBindingBlocked := s.hasSerialBindingWorkAhead(appState, sess)
-	allowsAdditional := a.InflightAllowsAdditional(mode) && serialGroupExecutionKey(sess) == ""
-	backgroundWorkflowBlocked := conversation.HasBackgroundWorkflow(sess)
-	shouldAttemptStart := !backgroundWorkflowBlocked && !autoRetryBlocked && !serialBindingBlocked && (!hasInFlight || allowsAdditional)
-	willWaitInQueue := queueLenBefore > 0 || backgroundWorkflowBlocked || autoRetryBlocked || serialBindingBlocked || (hasInFlight && !allowsAdditional)
-	if willWaitInQueue {
-		if !backgroundWorkflowBlocked {
-			sess.Status = conversation.SessionStatusQueued.String()
+	latestSess := appState.Session(sessionKey)
+	if latestSess == nil {
+		latestSess = sess
+	}
+	autoRetryBlocked := s.hasAutoRetryWorkAhead(appState, latestSess)
+	serialBindingBlocked := s.hasSerialBindingWorkAhead(appState, latestSess)
+	var (
+		hasInFlight               bool
+		queueLenBefore            int
+		allowsAdditional          bool
+		backgroundWorkflowBlocked bool
+		shouldAttemptStart        bool
+		willWaitInQueue           bool
+	)
+	updatedSess, err := updateOrCreateSession(appState, sessionKey, newSession, func(current *conversation.Session) {
+		if current == nil {
+			return
 		}
+		if strings.EqualFold(strings.TrimSpace(current.ChatType), "group") || (msg != nil && strings.EqualFold(strings.TrimSpace(msg.ChatType), "group")) {
+			current.OwnerUserID = ""
+		}
+		if strings.TrimSpace(current.BindingID) == "" && chatBinding != nil {
+			current.BindingID = strings.TrimSpace(chatBinding.ID)
+		}
+		if strings.TrimSpace(current.WorkspaceID) == "" {
+			current.WorkspaceID = firstNonEmpty(workspaceID, a.DefaultWorkspaceID())
+		}
+		hasInFlight = conversation.HasInFlightSubmission(current)
+		queueLenBefore = len(current.Queue)
+		allowsAdditional = a.InflightAllowsAdditional(mode) && serialGroupExecutionKey(current) == ""
+		backgroundWorkflowBlocked = conversation.HasBackgroundWorkflow(current)
+		shouldAttemptStart = !backgroundWorkflowBlocked && !autoRetryBlocked && !serialBindingBlocked && (!hasInFlight || allowsAdditional)
+		willWaitInQueue = queueLenBefore > 0 || backgroundWorkflowBlocked || autoRetryBlocked || serialBindingBlocked || (hasInFlight && !allowsAdditional)
+		if willWaitInQueue && !backgroundWorkflowBlocked {
+			current.Status = conversation.SessionStatusQueued.String()
+		}
+	})
+	if err != nil {
+		return err
+	}
+	if updatedSess != nil {
+		sess = updatedSess
 	}
 	slog.Debug("submission enqueue begin",
 		"session_key", sessionKey,
@@ -343,9 +382,6 @@ func (s SubmissionQueueService) EnqueueSubmission(msg *application.InboundMessag
 		"auto_retry_blocked", autoRetryBlocked,
 		"serial_binding_blocked", serialBindingBlocked,
 	)
-	if err := appState.SaveSession(sess); err != nil {
-		return err
-	}
 	a.LogSessionState("submission enqueue session persisted", sessionKey, appState.Session(sessionKey))
 	sub := &domainsubmission.Submission{
 		SessionKey:           sessionKey,
@@ -572,21 +608,32 @@ func (s SubmissionQueueService) StartNextSubmissionWithFailureNotice(sessionKey 
 		}
 		a.LogSessionState("startNextSubmission after dequeue", sessionKey, appState.Session(sessionKey))
 		sub := appState.Submission(subID)
-		if sub == nil {
-			slog.Warn("queued submission missing",
+		if sub == nil || sub.Finalized || domainsubmission.NormalizeSubmissionStatus(sub.Status) == domainsubmission.SubmissionStatusDiscarded {
+			slog.Warn("queued submission missing or already finalized",
 				"session_key", sessionKey,
 				"submission_id", subID,
+				"missing", sub == nil,
+				"finalized", sub != nil && sub.Finalized,
+				"status", func() string {
+					if sub == nil {
+						return ""
+					}
+					return sub.Status
+				}(),
 			)
+			if sub != nil && a.RuntimeMaintenance != nil {
+				a.RuntimeMaintenance.CleanupSubmissionRuntimeState(sub)
+			}
 			updatedSess, updateErr := appState.UpdateSession(sessionKey, func(current *conversation.Session) {
 				if current == nil {
 					return
 				}
-				conversation.RefreshPendingStatus(current)
+				conversation.RefreshActiveStatus(current)
 			})
 			if updateErr != nil {
 				return updateErr
 			}
-			a.LogSessionState("startNextSubmission after missing queued item", sessionKey, updatedSess)
+			a.LogSessionState("startNextSubmission after skipped queued item", sessionKey, updatedSess)
 			if updatedSess != nil && !conversation.HasInFlightSubmission(updatedSess) && len(updatedSess.Queue) > 0 {
 				continue
 			}
@@ -618,6 +665,8 @@ func (s SubmissionQueueService) StartNextSubmissionWithFailureNotice(sessionKey 
 				return s.StartNextClaudeSubmissionWithFailureNotice(sessionKey, sess, sub, ws, notifyFailure)
 			case "dsh":
 				return s.StartNextDSHSubmissionWithFailureNotice(sessionKey, sess, sub, ws, notifyFailure)
+			case "agy":
+				return s.StartNextAGYSubmissionWithFailureNotice(sessionKey, sess, sub, ws, notifyFailure)
 			}
 		}
 		return s.StartNextCodexSubmissionWithFailureNotice(sessionKey, sess, sub, ws, notifyFailure)
@@ -936,6 +985,8 @@ func (s SubmissionQueueService) StartNextCodexSubmissionWithFailureNotice(sessio
 	effectiveModel, effectiveReasoningEffort := sub.ModelConfig.Model, sub.ModelConfig.Effort
 	settings := submissionSettings(a, sess, sub, ws)
 	createdThread := threadID == ""
+	threadName := strings.TrimSpace(sess.ActiveThreadName)
+	threadPreview := strings.TrimSpace(sess.ActiveThreadPreview)
 	if threadID == "" {
 		slog.Debug("thread start request",
 			"session_key", sessionKey,
@@ -960,13 +1011,15 @@ func (s SubmissionQueueService) StartNextCodexSubmissionWithFailureNotice(sessio
 			return err
 		}
 		threadID = threadResp.ID
+		threadName = threadResp.Name
+		threadPreview = threadResp.Preview
 		slog.Debug("thread started",
 			"session_key", sessionKey,
 			"submission_id", sub.ID,
 			"thread_id", threadID,
 			"model", effectiveModel,
 		)
-		conversation.SetThreadContext(sess, sub.WorkspaceID, threadID, threadResp.Name, threadResp.Preview)
+		conversation.SetThreadContext(sess, sub.WorkspaceID, threadID, threadName, threadPreview)
 		a.LiveThread.MarkSessionThreadLive(sessionKey, threadID)
 	}
 	if threadID != "" && strings.TrimSpace(sess.ActiveThreadWorkspaceID) == "" {
@@ -975,18 +1028,31 @@ func (s SubmissionQueueService) StartNextCodexSubmissionWithFailureNotice(sessio
 	if threadID != "" {
 		a.LiveThread.MarkSessionThreadLive(sessionKey, threadID)
 	}
-	conversation.UpsertActiveOperation(sess, conversation.SessionActiveOperation{
-		Kind:         conversation.OpKindSubmission,
-		SubmissionID: sub.ID,
-		ThreadID:     threadID,
-	})
-	sess.Status = conversation.SessionStatusTurnStarting.String()
 	sub.ThreadID = threadID
 	sub.Status = domainsubmission.SubmissionStatusRunning.String()
 	a.RuntimeState.NotePendingTurnBinding(threadID, sessionKey, sub.ID)
-	if err := appState.SaveSession(sess); err != nil {
+	startingSess, err := appState.UpdateSession(sessionKey, func(current *conversation.Session) {
+		if current == nil {
+			return
+		}
+		if createdThread {
+			conversation.SetThreadContext(current, sub.WorkspaceID, threadID, threadName, threadPreview)
+		} else if threadID != "" && strings.TrimSpace(current.ActiveThreadWorkspaceID) == "" {
+			conversation.SetThreadContext(current, sub.WorkspaceID, threadID, current.ActiveThreadName, current.ActiveThreadPreview)
+		}
+		conversation.UpsertActiveOperation(current, conversation.SessionActiveOperation{
+			Kind:         conversation.OpKindSubmission,
+			SubmissionID: sub.ID,
+			ThreadID:     threadID,
+		})
+		current.Status = conversation.SessionStatusTurnStarting.String()
+	})
+	if err != nil {
 		a.RuntimeState.ClearPendingTurnBindingForSubmission(threadID, sub.ID)
 		return err
+	}
+	if startingSess != nil {
+		sess = startingSess
 	}
 	if err := appState.MarkSubmissionRunning(sub.ID, threadID, ""); err != nil {
 		a.RuntimeState.ClearPendingTurnBindingForSubmission(threadID, sub.ID)
@@ -1003,17 +1069,6 @@ func (s SubmissionQueueService) StartNextCodexSubmissionWithFailureNotice(sessio
 		turnID, turnErr = a.StartSubmissionTurn(turnCtx, sessionKey, threadID, sub, ws.Cwd, settings.ApprovalPolicy, settings.SandboxMode, settings.ServiceTier, effectiveModel, effectiveReasoningEffort, settings.MultiAgentMode)
 	}
 	turnCancel()
-	if turnErr == nil && sub.ModelConfig.Valid {
-		applied := sub.ModelConfig
-		// Thread initialization settings are unchanged for an already-live thread.
-		if sess.AppliedModelConfig.Valid && sess.AppliedModelConfig.Backend == "codex" && !createdThread {
-			applied.ReviewModel = sess.AppliedModelConfig.ReviewModel
-			applied.SubagentModel = sess.AppliedModelConfig.SubagentModel
-			applied.SubagentEffort = sess.AppliedModelConfig.SubagentEffort
-		}
-		sess.AppliedModelConfig = applied
-		sess.ModelConfigError = ""
-	}
 
 	if turnErr != nil {
 		if errors.Is(turnErr, context.DeadlineExceeded) {
@@ -1043,21 +1098,50 @@ func (s SubmissionQueueService) StartNextCodexSubmissionWithFailureNotice(sessio
 		"thread_id", threadID,
 		"turn_id", turnID,
 	)
-	conversation.UpsertActiveOperation(sess, conversation.SessionActiveOperation{
-		Kind:         conversation.OpKindSubmission,
-		SubmissionID: sub.ID,
-		ThreadID:     threadID,
-		TurnID:       turnID,
-	})
-	sess.Status = conversation.SessionStatusTurnInProgress.String()
+	if currentSub := appState.Submission(sub.ID); currentSub == nil || currentSub.Finalized {
+		a.RuntimeState.ClearPendingTurnBindingForSubmission(threadID, sub.ID)
+		slog.Debug("startNextSubmission skipped activation for already-finalized submission",
+			"session_key", sessionKey,
+			"submission_id", sub.ID,
+			"thread_id", threadID,
+			"turn_id", turnID,
+		)
+		return nil
+	}
 	a.RuntimeState.BindTurnSubmission(threadID, turnID, sessionKey, sub.ID)
 	a.RuntimeState.MarkTurnStartedAt(turnID, time.Now())
 	a.RuntimeState.ClearPendingTurnBindingForSubmission(threadID, sub.ID)
 	sub.ThreadID = threadID
 	sub.TurnID = turnID
 	sub.Status = domainsubmission.SubmissionStatusRunning.String()
-	if err := appState.SaveSession(sess); err != nil {
+	activatedSess, err := appState.UpdateSession(sessionKey, func(current *conversation.Session) {
+		if current == nil {
+			return
+		}
+		if sub.ModelConfig.Valid {
+			applied := sub.ModelConfig
+			// Thread initialization settings are unchanged for an already-live thread.
+			if current.AppliedModelConfig.Valid && current.AppliedModelConfig.Backend == "codex" && !createdThread {
+				applied.ReviewModel = current.AppliedModelConfig.ReviewModel
+				applied.SubagentModel = current.AppliedModelConfig.SubagentModel
+				applied.SubagentEffort = current.AppliedModelConfig.SubagentEffort
+			}
+			current.AppliedModelConfig = applied
+			current.ModelConfigError = ""
+		}
+		conversation.UpsertActiveOperation(current, conversation.SessionActiveOperation{
+			Kind:         conversation.OpKindSubmission,
+			SubmissionID: sub.ID,
+			ThreadID:     threadID,
+			TurnID:       turnID,
+		})
+		current.Status = conversation.SessionStatusTurnInProgress.String()
+	})
+	if err != nil {
 		return err
+	}
+	if activatedSess != nil {
+		sess = activatedSess
 	}
 	a.LogSessionState("startNextSubmission session activated", sessionKey, appState.Session(sessionKey))
 	if err := appState.MarkSubmissionRunning(sub.ID, threadID, turnID); err != nil {
@@ -1073,6 +1157,32 @@ func (s SubmissionQueueService) StartNextCodexSubmissionWithFailureNotice(sessio
 		"turn_id", turnID,
 	)
 	return nil
+}
+
+type sessionMutationStore interface {
+	UpdateSession(key string, mutate func(*conversation.Session)) (*conversation.Session, error)
+	SaveSession(sess *conversation.Session) error
+}
+
+func updateOrCreateSession(store sessionMutationStore, key string, create func() *conversation.Session, mutate func(*conversation.Session)) (*conversation.Session, error) {
+	updated, err := store.UpdateSession(key, mutate)
+	if err == nil {
+		return updated, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) || create == nil {
+		return nil, err
+	}
+	sess := create()
+	if sess == nil {
+		return nil, os.ErrNotExist
+	}
+	if mutate != nil {
+		mutate(sess)
+	}
+	if err := store.SaveSession(sess); err != nil {
+		return nil, err
+	}
+	return sess, nil
 }
 
 // firstNonEmpty returns the first non-empty trimmed string.
@@ -1104,6 +1214,8 @@ func (s SubmissionQueueService) StartQueuedSubmission(key string, sess *conversa
 			return s.StartNextClaudeSubmissionWithFailureNotice(key, sess, sub, ws, notify)
 		case "dsh":
 			return s.StartNextDSHSubmissionWithFailureNotice(key, sess, sub, ws, notify)
+		case "agy":
+			return s.StartNextAGYSubmissionWithFailureNotice(key, sess, sub, ws, notify)
 		}
 	}
 	return s.StartNextCodexSubmissionWithFailureNotice(key, sess, sub, ws, notify)

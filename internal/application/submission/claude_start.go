@@ -103,7 +103,12 @@ func (s SubmissionQueueService) StartNextClaudeSubmissionWithFailureNoticeEx(ses
 			"error", err,
 		)
 		conversation.ClearThreadContext(sess)
-		if saveErr := appState.SaveSession(sess); saveErr != nil {
+		if _, saveErr := appState.UpdateSession(sessionKey, func(current *conversation.Session) {
+			if current == nil {
+				return
+			}
+			conversation.ClearThreadContext(current)
+		}); saveErr != nil {
 			return saveErr
 		}
 		ensureCtx, ensureCancel = context.WithTimeout(a.context(), 30*time.Second)

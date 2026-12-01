@@ -5,7 +5,7 @@ level = "info"
 
 # ── Default feishu frontend (used when no [[frontend]] sections exist) ──
 # The "backend" field selects which coding agent this frontend talks to.
-# Valid values: "codex" | "claude" | "dsh"
+# Valid values: "codex" | "claude" | "dsh" | "agy"
 # Leave unset to get an interactive backend-chooser card on first message.
 [feishu]
 # backend = ""
@@ -90,10 +90,27 @@ permission_prompt_tool_stdio = true
 # model = "llm-pi-ai::opencode-go/deepseek-v4-pro"
 # reasoning_effort = "medium"
 # model_options = []
-# Default DSH permission preset (e.g. "workspace-write", "danger-full-access", "auto").
-# permission_mode = "workspace-write"
+# Default DSH permission preset (defaults to "danger-full-access" for new conversations;
+# also supports "workspace-write", "auto", etc.).
+# permission_mode = "danger-full-access"
 # Optional DSH agent preset name.
 # agent_preset = ""
+
+# ── Antigravity (AGY ACP) backend settings ──
+# Spawns `agy acp --stdio` and shares conversation history with the local `agy` CLI.
+[agy]
+# command = "agy"
+# Default is true (passes --dangerously-skip-permissions for unattended Feishu execution).
+# Set to false to require interactive Feishu approval cards on tool calls.
+dangerously_skip_permissions = true
+# model = ""
+# reasoning_effort = ""
+# model_options = []
+# Default ACP mode ("default" or "plan").
+# permission_mode = "default"
+# sandbox = false
+# process_per_session = false
+# agent = ""
 
 [daemon]
 service_name = "feidex"

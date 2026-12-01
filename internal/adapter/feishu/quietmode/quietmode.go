@@ -131,7 +131,8 @@ func ShouldDeliverTurnItemPayload(mode config.QuietMode, itemType, protocolItemT
 }
 
 func IsClaudeTodoToolPayload(protocolItemType, toolName string) bool {
-	return turnitem.NormalizeTurnItemType(protocolItemType) == "dynamic_tool_call" && strings.TrimSpace(toolName) == "TodoWrite"
+	return turnitem.NormalizeTurnItemType(protocolItemType) == "dynamic_tool_call" &&
+		turnitem.ClassifyDynamicTool(strings.TrimSpace(toolName)) == turnitem.DynamicToolTodoCategory
 }
 
 func IsMCPToolPayload(itemType, protocolItemType, toolName string) bool {

@@ -42,7 +42,8 @@ type PermissionService struct {
 func (s PermissionService) Set(key, threadID, raw, messageID string, async bool) (*conversation.Session, error) {
 	revision := s.Source.PermissionRevision(key)
 	value := strings.TrimSpace(raw)
-	if revision.Backend == "dsh" {
+	switch revision.Backend {
+	case "dsh":
 		switch strings.ToLower(value) {
 		case "inherit", "follow", "clear", "unset", "workspace", "global", "default":
 			value = ""
@@ -51,7 +52,16 @@ func (s PermissionService) Set(key, threadID, raw, messageID string, async bool)
 				return nil, fmt.Errorf("不支持的 DSH 权限预设 `%s`", value)
 			}
 		}
-	} else {
+	case "agy":
+		switch strings.ToLower(value) {
+		case "inherit", "follow", "clear", "unset", "workspace", "global":
+			value = ""
+		case "", "default", "accept-edits", "auto", "plan":
+			value = strings.ToLower(value)
+		default:
+			return nil, fmt.Errorf("不支持的 AGY 权限模式 `%s`", value)
+		}
+	default:
 		switch value {
 		case "inherit", "follow", "clear", "unset", "workspace", "global":
 			value = ""
@@ -87,14 +97,41 @@ func (s PermissionService) apply(key, threadID string) error {
 		return nil
 	}
 	var mode string
-	if revision.Backend == "dsh" {
+	switch revision.Backend {
+	case "dsh":
 		mode = resolveDSHPermissionMode(revision)
-	} else {
+	case "agy":
+		mode = resolveAGYPermissionMode(revision)
+	default:
 		mode = conversation.ResolveSettings(revision.Session, revision.Binding, revision.Profile, revision.Workspace, revision.Default).ClaudePermissionMode
 	}
 	ctx, cancel := context.WithTimeout(s.Context(), 5*time.Second)
 	defer cancel()
 	return s.Runtime.ApplyPermission(ctx, key, mode)
+}
+
+func resolveAGYPermissionMode(revision PermissionRevision) string {
+	if revision.Session != nil {
+		if v := strings.TrimSpace(revision.Session.ActiveClaudePermissionMode); v != "" && v != "inherit" {
+			return v
+		}
+	}
+	if revision.Binding != nil {
+		if v := strings.TrimSpace(revision.Binding.AGYPermissionMode); v != "" && v != "inherit" {
+			return v
+		}
+	}
+	if revision.Workspace != nil {
+		if v := strings.TrimSpace(revision.Workspace.AGYPermissionMode); v != "" && v != "inherit" {
+			return v
+		}
+	}
+	if revision.Profile != nil {
+		if v := strings.TrimSpace(revision.Profile.AGYPermissionMode); v != "" && v != "inherit" {
+			return v
+		}
+	}
+	return strings.TrimSpace(revision.Default)
 }
 
 func resolveDSHPermissionMode(revision PermissionRevision) string {

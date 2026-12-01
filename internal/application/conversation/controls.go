@@ -24,6 +24,7 @@ type RetryControl interface {
 type RuntimeControl interface {
 	Reconcile(string, *conversation.Session) *conversation.Session
 	Interrupted(string, *conversation.Session) *conversation.Session
+	ClearOrphaned(string, *conversation.Session) *conversation.Session
 	Interrupt(context.Context, string, *conversation.Session) error
 	CancelBackgroundWorkflow(string, *conversation.Session) bool
 }
@@ -187,6 +188,21 @@ func (s Controls) Stop(key string) (StopResult, error) {
 		}
 	}
 	if !activeInterrupt(sess) {
+		clearedOrphan := false
+		for _, candidate := range keys {
+			orphaned := s.Repository.Session(candidate)
+			if orphaned == nil || !conversation.HasActiveWork(orphaned) || conversation.HasBackgroundWorkflow(orphaned) {
+				continue
+			}
+			updated := s.Runtime.ClearOrphaned(candidate, orphaned)
+			if updated == nil || !conversation.HasActiveWork(updated) {
+				clearedOrphan = true
+			}
+		}
+		if clearedOrphan {
+			result.Interrupted = true
+			return result, nil
+		}
 		if result.Discarded == 0 && !result.CancelledRetry {
 			return result, fmt.Errorf("当前没有运行中的任务")
 		}

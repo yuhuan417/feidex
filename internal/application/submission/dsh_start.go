@@ -103,7 +103,12 @@ func (s SubmissionQueueService) StartNextDSHSubmissionWithFailureNoticeEx(sessio
 			"error", err,
 		)
 		conversation.ClearThreadContext(sess)
-		_ = appState.SaveSession(sess)
+		_, _ = appState.UpdateSession(sessionKey, func(current *conversation.Session) {
+			if current == nil {
+				return
+			}
+			conversation.ClearThreadContext(current)
+		})
 		ensureCtx, ensureCancel = context.WithTimeout(a.context(), 30*time.Second)
 		dshSessionID, err = dshClient.EnsureSession(ensureCtx, sessionKey, ws, "", snapshot.Model)
 		ensureCancel()
@@ -113,17 +118,27 @@ func (s SubmissionQueueService) StartNextDSHSubmissionWithFailureNoticeEx(sessio
 		return err
 	}
 
-	conversation.SetThreadContext(sess, sub.WorkspaceID, dshSessionID, firstNonEmpty(strings.TrimSpace(sess.ActiveThreadName), "DSH"), firstNonEmpty(strings.TrimSpace(sess.ActiveThreadPreview), truncate(promptText, 48)))
-	conversation.UpsertActiveOperation(sess, conversation.SessionActiveOperation{
-		Kind:         conversation.OpKindSubmission,
-		SubmissionID: sub.ID,
-		ThreadID:     dshSessionID,
-	})
-	sess.Status = conversation.SessionStatusTurnStarting.String()
 	sub.ThreadID = dshSessionID
 	sub.Status = domainsubmission.SubmissionStatusRunning.String()
 	a.RuntimeState.NotePendingTurnBinding(dshSessionID, sessionKey, sub.ID)
-	if err := appState.SaveSession(sess); err != nil {
+	if _, err := appState.UpdateSession(sessionKey, func(current *conversation.Session) {
+		if current == nil {
+			return
+		}
+		conversation.SetThreadContext(
+			current,
+			sub.WorkspaceID,
+			dshSessionID,
+			firstNonEmpty(strings.TrimSpace(current.ActiveThreadName), "DSH"),
+			firstNonEmpty(strings.TrimSpace(current.ActiveThreadPreview), truncate(promptText, 48)),
+		)
+		conversation.UpsertActiveOperation(current, conversation.SessionActiveOperation{
+			Kind:         conversation.OpKindSubmission,
+			SubmissionID: sub.ID,
+			ThreadID:     dshSessionID,
+		})
+		current.Status = conversation.SessionStatusTurnStarting.String()
+	}); err != nil {
 		a.RuntimeState.ClearPendingTurnBindingForSubmission(dshSessionID, sub.ID)
 		return err
 	}

@@ -101,7 +101,7 @@ var registry = []Spec{
 		ID:       "menu.review",
 		Kind:     SpecKindCapability,
 		Backends: []string{appruntime.BackendCodex},
-		Commands: []CommandSpec{{ID: "review", Names: []string{"/review"}, HelpGroup: "常用工具", HelpEntries: []HelpCommandSpec{{Command: "/review", Summary: "审查当前 workspace 的未提交改动。"}, {Command: "/review uncommitted", Summary: "等价于 `/review`。"}, {Command: "/review base", Summary: "打开 base branch 选择卡。"}, {Command: "/review base <branch>", Summary: "对比指定 branch 发起 review。"}, {Command: "/review commit", Summary: "打开最近 100 个 commit 选择卡。"}, {Command: "/review commit <rev>", Summary: "审查指定 commit/ref。"}, {Command: "/review custom", Summary: "打开自定义 review instructions 卡。"}, {Command: "/review custom <instructions>", Summary: "按自定义 instructions 发起 review。"}}, Backends: map[string]CommandBackendSpec{appruntime.BackendClaude: {HideInHelp: true}, appruntime.BackendDSH: {HideInHelp: true}}}},
+		Commands: []CommandSpec{{ID: "review", Names: []string{"/review"}, HelpGroup: "常用工具", HelpEntries: []HelpCommandSpec{{Command: "/review", Summary: "审查当前 workspace 的未提交改动。"}, {Command: "/review uncommitted", Summary: "等价于 `/review`。"}, {Command: "/review base", Summary: "打开 base branch 选择卡。"}, {Command: "/review base <branch>", Summary: "对比指定 branch 发起 review。"}, {Command: "/review commit", Summary: "打开最近 100 个 commit 选择卡。"}, {Command: "/review commit <rev>", Summary: "审查指定 commit/ref。"}, {Command: "/review custom", Summary: "打开自定义 review instructions 卡。"}, {Command: "/review custom <instructions>", Summary: "按自定义 instructions 发起 review。"}}, Backends: map[string]CommandBackendSpec{appruntime.BackendClaude: {HideInHelp: true}, appruntime.BackendDSH: {HideInHelp: true}, appruntime.BackendAGY: {HideInHelp: true}}}},
 		Nodes: []MenuNode{
 			{Action: "menu.review", Label: "代码审查", Parent: "menu.tools"},
 		},
@@ -134,10 +134,11 @@ var registry = []Spec{
 	{
 		ID:       "plan",
 		Kind:     SpecKindCapability,
-		Backends: []string{appruntime.BackendCodex, appruntime.BackendDSH},
+		Backends: []string{appruntime.BackendCodex, appruntime.BackendDSH, appruntime.BackendAGY},
 		Commands: []CommandSpec{{ID: "plan", Names: []string{"/plan"}, HelpGroup: "常用工具", HelpEntries: []HelpCommandSpec{{Command: "/plan", Summary: "切换当前 thread 的 `plan` collaboration mode。"}, {Command: "/plan on", Summary: "为当前 thread 开启 `plan` collaboration mode。"}, {Command: "/plan off", Summary: "关闭当前 thread 的 `plan` collaboration mode。"}}, Backends: map[string]CommandBackendSpec{
 			appruntime.BackendClaude: {HideInHelp: true},
 			appruntime.BackendDSH:    {HelpEntries: []HelpCommandSpec{{Command: "/plan", Summary: "切换当前会话的计划模式。"}, {Command: "/plan on", Summary: "为当前会话开启计划模式。"}, {Command: "/plan off", Summary: "关闭当前会话的计划模式。"}}},
+			appruntime.BackendAGY:    {HelpEntries: []HelpCommandSpec{{Command: "/plan", Summary: "切换当前会话的计划模式。"}, {Command: "/plan on", Summary: "为当前会话开启计划模式。"}, {Command: "/plan off", Summary: "关闭当前会话的计划模式。"}}},
 		}}},
 		MenuItems: []MenuItemSpec{
 			{GroupAction: "menu.tools", Action: "menu.plan", Label: "计划模式", Slash: "/plan", Kind: MenuItemDirect, IncludeParentAction: true},
@@ -149,10 +150,11 @@ var registry = []Spec{
 	{
 		ID:       "goal",
 		Kind:     SpecKindCapability,
-		Backends: []string{appruntime.BackendCodex, appruntime.BackendDSH},
+		Backends: []string{appruntime.BackendCodex, appruntime.BackendDSH, appruntime.BackendAGY},
 		Commands: []CommandSpec{{ID: "goal", Names: []string{"/goal"}, HelpGroup: "常用工具", HelpEntries: []HelpCommandSpec{{Command: "/goal", Summary: "查看或创建当前 thread 的长期任务目标。"}, {Command: "/goal <objective>", Summary: "设置长期任务目标。"}, {Command: "/goal pause", Summary: "暂停当前 goal。"}, {Command: "/goal resume", Summary: "恢复当前 goal。"}, {Command: "/goal clear", Summary: "清除当前 goal。"}, {Command: "/goal edit", Summary: "编辑当前 goal。"}}, Backends: map[string]CommandBackendSpec{
 			appruntime.BackendClaude: {HideInHelp: true},
 			appruntime.BackendDSH:    {HelpEntries: []HelpCommandSpec{{Command: "/goal", Summary: "查看或创建当前会话的长期任务目标。"}, {Command: "/goal <objective>", Summary: "设置长期任务目标。"}, {Command: "/goal pause", Summary: "暂停当前 goal。"}, {Command: "/goal resume", Summary: "恢复当前 goal。"}, {Command: "/goal clear", Summary: "清除当前 goal。"}, {Command: "/goal edit", Summary: "编辑当前 goal。"}}},
+			appruntime.BackendAGY:    {HelpEntries: []HelpCommandSpec{{Command: "/goal <objective>", Summary: "通过 AGY `/goal` 启动长期任务目标。"}}},
 		}}},
 		Nodes: []MenuNode{
 			{Action: "menu.goal", Label: "任务目标", Parent: "menu.tools"},
@@ -172,11 +174,12 @@ var registry = []Spec{
 		},
 	},
 	{
-		ID:       "menu.compact",
-		Kind:     SpecKindCapability,
+		ID:   "menu.compact",
+		Kind: SpecKindCapability,
 		Commands: []CommandSpec{{ID: "compact", Names: []string{"/compact"}, HelpGroup: "常用工具", HelpEntries: []HelpCommandSpec{{Command: "/compact", Summary: "压缩当前线程的上下文，减少上下文占用。"}}, Backends: map[string]CommandBackendSpec{
 			appruntime.BackendClaude: {HelpEntries: []HelpCommandSpec{{Command: "/compact", Summary: "压缩当前会话的上下文，减少上下文占用。"}}},
 			appruntime.BackendDSH:    {HelpEntries: []HelpCommandSpec{{Command: "/compact", Summary: "压缩当前会话的上下文，减少上下文占用。"}}},
+			appruntime.BackendAGY:    {HelpEntries: []HelpCommandSpec{{Command: "/compact", Summary: "压缩当前会话的上下文，减少上下文占用。"}}},
 		}}},
 		MenuItems: []MenuItemSpec{
 			{GroupAction: "menu.tools", Action: "menu.compact", Label: "压缩上下文", Slash: "/compact", Kind: MenuItemDirect, IncludeParentAction: true},
@@ -197,11 +200,12 @@ var registry = []Spec{
 		},
 	},
 	{
-		ID:       "menu.history",
-		Kind:     SpecKindCapability,
+		ID:   "menu.history",
+		Kind: SpecKindCapability,
 		Commands: []CommandSpec{{ID: "history", Names: []string{"/history"}, HelpGroup: "常用工具", HelpEntries: []HelpCommandSpec{{Command: "/history", Summary: "查看当前 thread 的 turn 历史记录，重点展示每个 turn 的输入。"}, {Command: "/history detail TURN_NUMBER", Summary: "直接查看指定 Turn # 的详情。"}}, Backends: map[string]CommandBackendSpec{
 			appruntime.BackendClaude: {HelpEntries: []HelpCommandSpec{{Command: "/history", Summary: "查看当前 session 的 turn 历史记录，重点展示每个 turn 的输入。"}, {Command: "/history detail TURN_NUMBER", Summary: "直接查看指定 Turn # 的详情。"}}},
 			appruntime.BackendDSH:    {HelpEntries: []HelpCommandSpec{{Command: "/history", Summary: "查看当前 session 的 turn 历史记录，重点展示每个 turn 的输入。"}, {Command: "/history detail TURN_NUMBER", Summary: "直接查看指定 Turn # 的详情。"}}},
+			appruntime.BackendAGY:    {HelpEntries: []HelpCommandSpec{{Command: "/history", Summary: "查看当前 session 的 turn 历史记录，重点展示每个 turn 的输入。"}, {Command: "/history detail TURN_NUMBER", Summary: "直接查看指定 Turn # 的详情。"}}},
 		}}},
 		Nodes: []MenuNode{
 			{Action: "menu.history", Label: "历史记录", Parent: "menu.tools"},
@@ -220,7 +224,7 @@ var registry = []Spec{
 	{
 		ID:       "menu.skills",
 		Kind:     SpecKindCapability,
-		Backends: []string{appruntime.BackendCodex, appruntime.BackendDSH},
+		Backends: []string{appruntime.BackendCodex, appruntime.BackendDSH, appruntime.BackendAGY},
 		Commands: []CommandSpec{{ID: "skills", Names: []string{"/skills"}, HelpGroup: "常用工具", HelpEntries: []HelpCommandSpec{{Command: "/skills", Summary: "查看当前工作区可用的 skills，并选择下一条消息默认携带的 skill。"}, {Command: "/skills reload", Summary: "强制刷新当前工作区的 skill 列表。"}, {Command: "$skill-name <内容>", Summary: "以 skill 前缀显式指定本条消息使用的 skill。"}}, Backends: map[string]CommandBackendSpec{appruntime.BackendClaude: {HideInHelp: true}}}},
 		Nodes: []MenuNode{
 			{Action: "menu.skills", Label: "技能列表", Parent: "menu.tools"},
@@ -235,11 +239,12 @@ var registry = []Spec{
 		},
 	},
 	{
-		ID:       "menu.usage",
-		Kind:     SpecKindCapability,
+		ID:   "menu.usage",
+		Kind: SpecKindCapability,
 		Commands: []CommandSpec{{ID: "usage", Names: []string{"/usage"}, HelpGroup: "常用工具", HelpEntries: []HelpCommandSpec{{Command: "/usage", Summary: "查看当前 thread 的累计 token usage。"}}, Backends: map[string]CommandBackendSpec{
 			appruntime.BackendClaude: {HelpEntries: []HelpCommandSpec{{Command: "/usage", Summary: "查看当前 session 的累计 token usage。"}}},
 			appruntime.BackendDSH:    {HelpEntries: []HelpCommandSpec{{Command: "/usage", Summary: "查看当前 session 的累计 token usage。"}}},
+			appruntime.BackendAGY:    {HelpEntries: []HelpCommandSpec{{Command: "/usage", Summary: "查看当前 session 的累计 token usage。"}}},
 		}}},
 		Nodes: []MenuNode{
 			{Action: "menu.usage", Label: "Token 消耗", Parent: "menu.tools"},
@@ -269,14 +274,16 @@ var registry = []Spec{
 			{ID: "fork", Names: []string{"/fork"}, HelpGroup: "thread", HelpEntries: []HelpCommandSpec{{Command: "/fork", Summary: "等价于 `/thread fork`。"}}, Backends: map[string]CommandBackendSpec{
 				appruntime.BackendClaude: {HelpEntries: []HelpCommandSpec{{Command: "/fork", Summary: "等价于 `/session fork`。"}}},
 				appruntime.BackendDSH:    {HelpEntries: []HelpCommandSpec{{Command: "/fork", Summary: "等价于 `/session fork`。"}}},
+				appruntime.BackendAGY:    {HideInHelp: true},
 			}},
 			{ID: "new", Names: []string{"/new"}, HelpGroup: "thread", HelpEntries: []HelpCommandSpec{{Command: "/new", Summary: "等价于 `/thread new`。"}}, Backends: map[string]CommandBackendSpec{
 				appruntime.BackendClaude: {HelpEntries: []HelpCommandSpec{{Command: "/new", Summary: "等价于 `/session new`。"}}},
 				appruntime.BackendDSH:    {HelpEntries: []HelpCommandSpec{{Command: "/new", Summary: "等价于 `/session new`。"}}},
+				appruntime.BackendAGY:    {HelpEntries: []HelpCommandSpec{{Command: "/new", Summary: "等价于 `/session new`。"}}},
 			}},
-			{ID: "thread", Names: []string{"/thread"}, HelpGroup: "thread", HelpEntries: []HelpCommandSpec{{Command: "/thread", Summary: "打开 thread 菜单。"}, {Command: "/thread list", Summary: "查看当前工作区可恢复的线程。"}, {Command: "/thread list all", Summary: "查看更多来源的线程，仅保留命令入口。"}, {Command: "/thread new", Summary: "立即创建并切换到新的 thread。"}, {Command: "/thread fork", Summary: "复制当前 thread 为一个新分支，并立即切换过去。"}, {Command: "/thread resume THREAD_ID", Summary: "按 thread id 直接恢复线程。"}, {Command: "/thread sandbox", Summary: "配置当前线程的 sandbox。"}, {Command: "/thread sandbox MODE", Summary: "直接设置当前线程的 sandbox。"}, {Command: "/thread policy", Summary: "配置当前线程的 approval policy。"}, {Command: "/thread policy POLICY", Summary: "直接设置当前线程的 approval policy。"}, {Command: "/thread multiagent", Summary: "配置当前线程的 multi-agent mode。"}, {Command: "/thread multiagent MODE", Summary: "直接设置当前线程的 multi-agent mode。"}}, Backends: map[string]CommandBackendSpec{appruntime.BackendClaude: {HideInHelp: true}, appruntime.BackendDSH: {HideInHelp: true}}},
+			{ID: "thread", Names: []string{"/thread"}, HelpGroup: "thread", HelpEntries: []HelpCommandSpec{{Command: "/thread", Summary: "打开 thread 菜单。"}, {Command: "/thread list", Summary: "查看当前工作区可恢复的线程。"}, {Command: "/thread list all", Summary: "查看更多来源的线程，仅保留命令入口。"}, {Command: "/thread new", Summary: "立即创建并切换到新的 thread。"}, {Command: "/thread fork", Summary: "复制当前 thread 为一个新分支，并立即切换过去。"}, {Command: "/thread resume THREAD_ID", Summary: "按 thread id 直接恢复线程。"}, {Command: "/thread sandbox", Summary: "配置当前线程的 sandbox。"}, {Command: "/thread sandbox MODE", Summary: "直接设置当前线程的 sandbox。"}, {Command: "/thread policy", Summary: "配置当前线程的 approval policy。"}, {Command: "/thread policy POLICY", Summary: "直接设置当前线程的 approval policy。"}, {Command: "/thread multiagent", Summary: "配置当前线程的 multi-agent mode。"}, {Command: "/thread multiagent MODE", Summary: "直接设置当前线程的 multi-agent mode。"}}, Backends: map[string]CommandBackendSpec{appruntime.BackendClaude: {HideInHelp: true}, appruntime.BackendDSH: {HideInHelp: true}, appruntime.BackendAGY: {HideInHelp: true}}},
 			{ID: "session", Names: []string{"/session"}, HelpGroup: "thread", HelpEntries: []HelpCommandSpec{{Command: "/session", Summary: "打开会话菜单。"}, {Command: "/session list", Summary: "查看当前工作区可恢复的会话。"}, {Command: "/session list all", Summary: "查看更多来源的会话。"}, {Command: "/session new", Summary: "立即创建并切换到新的会话。"}, {Command: "/session fork", Summary: "基于当前会话派生一个新分支，并立即切换过去。"}, {Command: "/session resume SESSION_ID", Summary: "按 session id 直接恢复会话。"}, {Command: "/session permissions", Summary: "配置当前会话的权限模式。"}, {Command: "/session permissions MODE", Summary: "直接设置当前会话的权限模式。"}, {Command: "/session permissions inherit", Summary: "清除会话覆盖，恢复为跟随工作区。"}}, Backends: map[string]CommandBackendSpec{appruntime.BackendCodex: {HideInHelp: true}}},
-			{ID: "threads", Names: []string{"/threads"}, HelpGroup: "thread", HelpEntries: []HelpCommandSpec{{Command: "/threads", Summary: "等价于 `/thread list`。"}}, Backends: map[string]CommandBackendSpec{appruntime.BackendClaude: {HideInHelp: true}, appruntime.BackendDSH: {HideInHelp: true}}},
+			{ID: "threads", Names: []string{"/threads"}, HelpGroup: "thread", HelpEntries: []HelpCommandSpec{{Command: "/threads", Summary: "等价于 `/thread list`。"}}, Backends: map[string]CommandBackendSpec{appruntime.BackendClaude: {HideInHelp: true}, appruntime.BackendDSH: {HideInHelp: true}, appruntime.BackendAGY: {HideInHelp: true}}},
 		},
 		Nodes: []MenuNode{
 			{Action: "menu.thread", Label: "线程管理", Parent: "menu.root"},
@@ -350,6 +357,22 @@ var registry = []Spec{
 							{Command: "/workspace permissions inherit", Summary: "清除工作区覆盖，恢复为跟随全局默认。"},
 						},
 					},
+					appruntime.BackendAGY: {
+						HelpEntries: []HelpCommandSpec{
+							{Command: "/workspace", Summary: "打开工作区菜单。"},
+							{Command: "/workspace list", Summary: "打开工作区列表并可直接切换。"},
+							{Command: "/workspace new", Summary: "创建新工作区。"},
+							{Command: "/workspace new worktree [BRANCH] [ID]", Summary: "基于当前 Git 工作区创建 Worktree 工作区。"},
+							{Command: "/workspace clone GIT_URL [ID] [--parent DIR]", Summary: "从 Git 仓库创建新工作区，表单中可选择 clone 后直接生成 worktree。"},
+							{Command: "/workspace use ID", Summary: "切换到指定工作区。"},
+							{Command: "/workspace choose", Summary: "以按钮形式选择工作区，按最近使用排序。"},
+							{Command: "/workspace delete", Summary: "打开工作区删除菜单。"},
+							{Command: "/workspace delete ID", Summary: "删除指定工作区的配置，不删除磁盘目录。"},
+							{Command: "/workspace permissions", Summary: "配置当前工作区默认 AGY 权限模式。"},
+							{Command: "/workspace permissions MODE", Summary: "直接设置当前工作区默认 AGY 权限模式。"},
+							{Command: "/workspace permissions inherit", Summary: "清除工作区覆盖，恢复为跟随全局默认。"},
+						},
+					},
 				},
 			},
 		},
@@ -391,6 +414,7 @@ var registry = []Spec{
 			{ID: "model", Names: []string{"/model"}, HelpGroup: "model", HelpEntries: []HelpCommandSpec{{Command: "/model", Summary: "打开主模型配置和辅助模型摘要。"}, {Command: "/model set <model-id>", Summary: "直接设置 Bot 默认 model。"}, {Command: "/model effort <effort>", Summary: "直接设置 Bot 默认推理强度。"}, {Command: "/model plan set <model-id|default>", Summary: "设置 Codex Plan 模型。"}, {Command: "/model plan effort <effort|default>", Summary: "设置 Codex Plan 推理强度。"}, {Command: "/model review set <model-id|default>", Summary: "设置 Codex review 模型。"}, {Command: "/model subagent set <model-id|default>", Summary: "设置子 agent 模型。"}, {Command: "/model subagent effort <effort|default>", Summary: "设置 Codex 子 agent 推理强度。"}}, Backends: map[string]CommandBackendSpec{
 				appruntime.BackendClaude: {HelpEntries: []HelpCommandSpec{{Command: "/model", Summary: "打开主模型配置和辅助模型摘要。"}, {Command: "/model small set <model-id|default>", Summary: "设置 Claude small model。"}, {Command: "/model subagent set <model-id|default>", Summary: "设置 Claude subagent model。"}, {Command: "/model option add <model-id>", Summary: "把 model id 加入 Claude 模型选择下拉框。"}, {Command: "/model option remove <model-id>", Summary: "从 Claude 模型选择下拉框移除候选 model。"}}},
 				appruntime.BackendDSH:    {HelpEntries: []HelpCommandSpec{{Command: "/model", Summary: "打开 DSH 模型与推理强度配置。"}, {Command: "/model set <provider::model|default>", Summary: "直接设置 Bot 默认 DSH 模型。"}, {Command: "/model effort <effort|default>", Summary: "直接设置 Bot 默认推理强度。"}, {Command: "/model option add <provider::model>", Summary: "把模型加入 DSH 模型选择下拉框。"}, {Command: "/model option remove <provider::model>", Summary: "从 DSH 模型选择下拉框移除候选模型。"}}},
+				appruntime.BackendAGY:    {HelpEntries: []HelpCommandSpec{{Command: "/model", Summary: "打开 AGY 模型与思考深度配置。"}, {Command: "/model set <model-id|default>", Summary: "直接设置 Bot 默认 AGY 模型。"}, {Command: "/model effort <low|medium|high|xhigh|default>", Summary: "直接设置 Bot 默认思考深度。"}, {Command: "/model option add <model-id>", Summary: "把模型加入 AGY 模型选择下拉框。"}, {Command: "/model option remove <model-id>", Summary: "从 AGY 模型选择下拉框移除候选模型。"}}},
 			}},
 			{ID: "effort", Names: []string{"/effort"}, HelpGroup: "model", HelpEntries: []HelpCommandSpec{{Command: "/effort", Summary: "打开模型与推理强度配置。"}, {Command: "/effort <effort>", Summary: "直接设置 Bot 默认推理强度。"}, {Command: "/effort default", Summary: "恢复默认推理强度。"}}},
 		},
@@ -426,7 +450,7 @@ var registry = []Spec{
 		ID:       "menu.fast",
 		Kind:     SpecKindCapability,
 		Backends: []string{appruntime.BackendCodex},
-		Commands: []CommandSpec{{ID: "fast", Names: []string{"/fast"}, HelpGroup: "model", HelpEntries: []HelpCommandSpec{{Command: "/fast", Summary: "切换当前线程的响应速度设置。"}, {Command: "/fast fast", Summary: "将当前线程的 service tier 设为 fast。"}, {Command: "/fast default", Summary: "将当前线程的 service tier 恢复为默认。"}, {Command: "/fast toggle", Summary: "切换当前线程的响应速度设置。"}, {Command: "/fast config", Summary: "打开当前线程的响应速度配置卡。"}}, Backends: map[string]CommandBackendSpec{appruntime.BackendClaude: {HideInHelp: true}, appruntime.BackendDSH: {HideInHelp: true}}}},
+		Commands: []CommandSpec{{ID: "fast", Names: []string{"/fast"}, HelpGroup: "model", HelpEntries: []HelpCommandSpec{{Command: "/fast", Summary: "切换当前线程的响应速度设置。"}, {Command: "/fast fast", Summary: "将当前线程的 service tier 设为 fast。"}, {Command: "/fast default", Summary: "将当前线程的 service tier 恢复为默认。"}, {Command: "/fast toggle", Summary: "切换当前线程的响应速度设置。"}, {Command: "/fast config", Summary: "打开当前线程的响应速度配置卡。"}}, Backends: map[string]CommandBackendSpec{appruntime.BackendClaude: {HideInHelp: true}, appruntime.BackendDSH: {HideInHelp: true}, appruntime.BackendAGY: {HideInHelp: true}}}},
 		Nodes: []MenuNode{
 			{Action: "menu.fast", Label: "响应速度", Parent: "menu.group.model"},
 		},
@@ -455,11 +479,12 @@ var registry = []Spec{
 		},
 	},
 	{
-		ID:       "menu.status",
-		Kind:     SpecKindCapability,
+		ID:   "menu.status",
+		Kind: SpecKindCapability,
 		Commands: []CommandSpec{{ID: "status", Names: []string{"/status"}, HelpGroup: "system", HelpEntries: []HelpCommandSpec{{Command: "/status", Summary: "查看当前会话、线程、工作区与模型状态。"}}, Backends: map[string]CommandBackendSpec{
 			appruntime.BackendClaude: {HelpEntries: []HelpCommandSpec{{Command: "/status", Summary: "查看当前会话、工作区、Claude 模型与权限状态。"}}},
 			appruntime.BackendDSH:    {HelpEntries: []HelpCommandSpec{{Command: "/status", Summary: "查看当前会话、工作区、DSH 模型与权限状态。"}}},
+			appruntime.BackendAGY:    {HelpEntries: []HelpCommandSpec{{Command: "/status", Summary: "查看当前会话、工作区、AGY 模型与权限状态。"}}},
 		}}},
 		Nodes: []MenuNode{
 			{Action: "menu.status", Label: "状态面板", Parent: "menu.group.system"},
@@ -526,6 +551,21 @@ var registry = []Spec{
 		ActionNames: []ActionName{
 			"menu.dsh_status",
 			"dsh.reconnect",
+		},
+	},
+	{
+		ID:       "menu.agy_status",
+		Kind:     SpecKindCapability,
+		Commands: []CommandSpec{{ID: "agy", Names: []string{"/agy"}, HelpGroup: "system", HelpEntries: []HelpCommandSpec{{Command: "/agy", Summary: "查看 AGY ACP 服务连接状态、版本与账户层级。"}, {Command: "/agy check", Summary: "探测 AGY ACP 服务连通性。"}, {Command: "/agy reconnect", Summary: "重启并重新连接 AGY ACP 服务。"}}}},
+		Nodes: []MenuNode{
+			{Action: "menu.agy_status", Label: "AGY 连接", Parent: "menu.group.backend"},
+		},
+		MenuItems: []MenuItemSpec{
+			{GroupAction: "menu.group.backend", Action: "menu.agy_status", Label: "AGY 连接", Slash: "/agy", Kind: MenuItemSubmenu},
+		},
+		ActionNames: []ActionName{
+			"menu.agy_status",
+			"agy.reconnect",
 		},
 	},
 	{

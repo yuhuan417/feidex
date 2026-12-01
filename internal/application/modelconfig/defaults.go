@@ -37,7 +37,7 @@ func (s DefaultsService) Set(command DefaultsCommand) error {
 			return saveBlockedError{reason: reason}
 		}
 	}
-	if command.Backend != domain.BackendCodex && command.Backend != domain.BackendClaude && command.Backend != domain.BackendDSH {
+	if command.Backend != domain.BackendCodex && command.Backend != domain.BackendClaude && command.Backend != domain.BackendDSH && command.Backend != domain.BackendAGY {
 		return fmt.Errorf("unsupported backend %q", command.Backend)
 	}
 	err := s.Repository.UpdateDefaults(func(revision *DefaultsRevision) error {

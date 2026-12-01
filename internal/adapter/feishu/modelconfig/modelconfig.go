@@ -180,6 +180,9 @@ type ModelConfigService struct {
 	// DSH catalog callback.
 	FetchDSHModelList func(ctx context.Context) (catalog.ModelListResult, error)
 
+	// AGY catalog callback.
+	FetchAGYModelList func(ctx context.Context) (catalog.ModelListResult, error)
+
 	// Session helper callbacks.
 	MakeSessionKey           func(msg *feishu.InboundMessage) string
 	NormalizeSessionKey      func(sessionKey string) string
@@ -1458,6 +1461,8 @@ func (s ModelConfigService) CommandModel(msg *feishu.InboundMessage, args []stri
 			return s.CommandClaudeModel(msg, args)
 		case "dsh":
 			return s.CommandDSHModel(msg, args)
+		case "agy":
+			return s.CommandAGYModel(msg, args)
 		}
 	}
 	return s.CommandCodexModel(msg, args)

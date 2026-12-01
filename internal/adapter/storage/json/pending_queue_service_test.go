@@ -244,6 +244,61 @@ func TestDiscardQueuedSubmissionFromSessionSnapshotPreservesCurrentSessionState(
 	}
 }
 
+func TestDiscardQueuedSubmissionRestoresActiveStatusWhileTurnRunning(t *testing.T) {
+	app := newPendingQueueTestApp(t)
+	svc := appsubmission.NewPendingQueueService(appsubmission.PendingDependencies{
+		State: app.PendingQueueAppState(), Maintenance: app.PendingQueueRuntimeMaintenance(),
+		DefaultWorkspaceID: app.PendingQueueDefaultWorkspaceID,
+		AddReaction:        app.PendingQueueAddReaction, RemoveReaction: app.PendingQueueRemoveReaction,
+		LogSessionState: app.PendingQueueLogSessionState,
+	})
+
+	if err := app.store.UpsertSession(&conversation.Session{
+		Key:                "sess-active",
+		WorkspaceID:        "default",
+		ActiveThreadID:     "thread-1",
+		ActiveTurnID:       "turn-1",
+		ActiveSubmissionID: "sub-1",
+		Status:             conversation.SessionStatusQueued.String(),
+		Queue:              []string{"sub-2"},
+		ActiveOperations: []conversation.SessionActiveOperation{
+			{
+				Kind:         conversation.OpKindSubmission,
+				SubmissionID: "sub-1",
+				ThreadID:     "thread-1",
+				TurnID:       "turn-1",
+				StartedAt:    time.Now().Unix(),
+			},
+		},
+	}); err != nil {
+		t.Fatalf("UpsertSession() error = %v", err)
+	}
+	if _, err := app.store.CreateSubmission(&domainsubmission.Submission{
+		ID:               "sub-2",
+		SessionKey:       "sess-active",
+		WorkspaceID:      "default",
+		TriggerMessageID: "msg-2",
+		SourceMessageIDs: []string{"msg-2"},
+		Status:           domainsubmission.SubmissionStatusQueued.String(),
+	}); err != nil {
+		t.Fatalf("CreateSubmission() error = %v", err)
+	}
+
+	if !svc.DiscardPendingInputByMessageID("msg-2") {
+		t.Fatal("expected queued submission recall to succeed")
+	}
+	sess := app.store.GetSession("sess-active")
+	if sess == nil {
+		t.Fatal("expected session")
+	}
+	if len(sess.Queue) != 0 {
+		t.Fatalf("expected queue to be empty, got %+v", sess.Queue)
+	}
+	if sess.Status != conversation.SessionStatusTurnInProgress.String() {
+		t.Fatalf("session status = %q, want %q", sess.Status, conversation.SessionStatusTurnInProgress.String())
+	}
+}
+
 type pendingQueueTestApp struct {
 	store *state.Store
 

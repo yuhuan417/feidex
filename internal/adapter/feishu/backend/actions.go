@@ -69,7 +69,7 @@ func (s ActionService) RunMenuCompactAction(action *feishu.CardAction, sessionKe
 		}
 		msg := s.deps.Commands.CommandMessageFromAction(action, sessionKey, "/compact")
 		return s.deps.Execution.EnqueueSubmission(msg)
-	case domainbackend.BackendCodex, domainbackend.BackendDSH:
+	case domainbackend.BackendCodex, domainbackend.BackendDSH, domainbackend.BackendAGY:
 		if runner == nil {
 			return fmt.Errorf("compact runner not configured")
 		}
@@ -90,7 +90,7 @@ func (s ActionService) HandleCompactCommand(msg *feishu.InboundMessage, runner C
 			return fmt.Errorf("passthrough command handler not configured")
 		}
 		return s.deps.Execution.EnqueuePassthroughCommand(msg, "/compact")
-	case domainbackend.BackendCodex, domainbackend.BackendDSH:
+	case domainbackend.BackendCodex, domainbackend.BackendDSH, domainbackend.BackendAGY:
 		if runner == nil {
 			return fmt.Errorf("compact runner not configured")
 		}
@@ -102,7 +102,7 @@ func (s ActionService) HandleCompactCommand(msg *feishu.InboundMessage, runner C
 			return nil
 		}
 		reply := "已请求压缩当前线程上下文。"
-		if s.deps.Backend() == domainbackend.BackendDSH {
+		if s.deps.Backend() == domainbackend.BackendDSH || s.deps.Backend() == domainbackend.BackendAGY {
 			reply = "已请求压缩当前会话上下文。"
 		}
 		return s.deps.Execution.ReplyText(context.Background(), msg.MessageID, reply, s.deps.Execution.ReplyInThreadEnabled(msg.ChatType))
@@ -114,7 +114,7 @@ func (s ActionService) HandleCompactCommand(msg *feishu.InboundMessage, runner C
 func (s ActionService) CompleteMenuInterrupt(action *feishu.CardAction, sessionKey, targetTurnID string) (*callback.CardActionTriggerResponse, error) {
 	parentAction := actionStringValue(action, "parent_action")
 	switch s.deps.Backend() {
-	case domainbackend.BackendClaude, domainbackend.BackendDSH:
+	case domainbackend.BackendClaude, domainbackend.BackendDSH, domainbackend.BackendAGY:
 		if s.deps.Commands.CompleteAsyncCommandAction == nil || s.deps.Render.RenderInterruptPreparingCard == nil || s.deps.Render.RenderInterruptResultCard == nil || s.deps.Render.RenderInterruptFailedCard == nil {
 			return nil, fmt.Errorf("interrupt action not configured")
 		}

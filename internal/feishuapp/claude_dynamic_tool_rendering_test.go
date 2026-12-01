@@ -71,7 +71,7 @@ func TestBuildTurnItemCardPayloadWithWorkspaceUsesClaudeDynamicToolTemplates(t *
 	if !ok {
 		t.Fatal("expected raw fallback dynamic tool payload")
 	}
-	if unknownPayload.Title != "Claude 工具" || unknownPayload.Color != "grey" {
+	if unknownPayload.Title != "工具调用" || unknownPayload.Color != "grey" {
 		t.Fatalf("unexpected raw fallback meta: %+v", unknownPayload)
 	}
 	if strings.TrimSpace(unknownPayload.SummaryText) != "" {
@@ -277,5 +277,205 @@ func TestCompleteTurnItemProgressModePromotesClaudeTodoWriteToNormalCard(t *test
 	}
 	if body := cardMarkdownContent(t, ff.replyCards[2]); !strings.Contains(body, "Update task `7` -> `in_progress`") {
 		t.Fatalf("fresh working card body = %q", body)
+	}
+}
+
+func TestDynamicToolRenderingCoversAllFourBackendsAndGenericFallback(t *testing.T) {
+	workspace := t.TempDir()
+
+	cases := []struct {
+		name         string
+		item         map[string]any
+		wantTitle    string
+		wantColor    string
+		wantSummary  string
+		wantProgress string
+	}{
+		{
+			name: "agy_read_file",
+			item: map[string]any{
+				"type":   "dynamic_tool_call",
+				"tool":   "read_file",
+				"status": "completed",
+				"input": map[string]any{
+					"Path": filepath.Join(workspace, "internal", "app", "app.go"),
+				},
+			},
+			wantTitle:    "代码工具",
+			wantColor:    "orange",
+			wantSummary:  "- 读取: `internal/app/app.go`",
+			wantProgress: "Read `app.go`",
+		},
+		{
+			name: "agy_search_web",
+			item: map[string]any{
+				"type":   "dynamic_tool_call",
+				"tool":   "search_web",
+				"status": "completed",
+				"input": map[string]any{
+					"query": "feishu card json 2.0",
+				},
+			},
+			wantTitle:    "网络工具",
+			wantColor:    "blue",
+			wantSummary:  "feishu card json 2.0",
+			wantProgress: "Searching the web: `feishu card json 2.0`",
+		},
+		{
+			name: "agy_update_steps",
+			item: map[string]any{
+				"type":   "dynamic_tool_call",
+				"tool":   "update_steps",
+				"status": "completed",
+				"input": map[string]any{
+					"steps": []any{
+						map[string]any{"title": "补齐工具分类", "status": "in_progress"},
+					},
+				},
+			},
+			wantTitle:   "待办更新",
+			wantColor:   "green",
+			wantSummary: "- [in_progress] 补齐工具分类",
+		},
+		{
+			name: "agy_invoke_subagent",
+			item: map[string]any{
+				"type":   "dynamic_tool_call",
+				"tool":   "invoke_subagent",
+				"status": "completed",
+				"input": map[string]any{
+					"Role":   "Codebase Researcher",
+					"Prompt": "inspect backend tools",
+				},
+			},
+			wantTitle:    "任务协作",
+			wantColor:    "blue",
+			wantSummary:  "- 角色: `Codebase Researcher`",
+			wantProgress: "Spawn subtask: `Codebase Researcher`",
+		},
+		{
+			name: "dsh_str_replace_editor",
+			item: map[string]any{
+				"type":   "dynamic_tool_call",
+				"tool":   "str_replace_editor",
+				"status": "completed",
+				"input": map[string]any{
+					"path": filepath.Join(workspace, "README.md"),
+				},
+			},
+			wantTitle:    "代码工具",
+			wantColor:    "orange",
+			wantSummary:  "- 编辑: `README.md`",
+			wantProgress: "Update `README.md`",
+		},
+		{
+			name: "dsh_web_fetch",
+			item: map[string]any{
+				"type":   "dynamic_tool_call",
+				"tool":   "web_fetch",
+				"status": "completed",
+				"input": map[string]any{
+					"url": "https://example.com/docs",
+				},
+			},
+			wantTitle:    "网络工具",
+			wantColor:    "blue",
+			wantSummary:  "- URL: `https://example.com/docs`",
+			wantProgress: "Fetch `https://example.com/docs`",
+		},
+		{
+			name: "codex_update_plan",
+			item: map[string]any{
+				"type":   "dynamic_tool_call",
+				"tool":   "update_plan",
+				"status": "completed",
+				"input": map[string]any{
+					"plan": []any{
+						map[string]any{"step": "verify tests", "status": "completed"},
+					},
+				},
+			},
+			wantTitle:   "待办更新",
+			wantColor:   "green",
+			wantSummary: "- [completed] verify tests",
+		},
+		{
+			name: "codex_spawn_agent",
+			item: map[string]any{
+				"type":   "dynamic_tool_call",
+				"tool":   "spawn_agent",
+				"status": "completed",
+				"input": map[string]any{
+					"description": "audit state machine",
+				},
+			},
+			wantTitle:    "任务协作",
+			wantColor:    "blue",
+			wantSummary:  "- 说明: `audit state machine`",
+			wantProgress: "Spawn subtask: `audit state machine`",
+		},
+		{
+			name: "claude_multiedit",
+			item: map[string]any{
+				"type":   "dynamic_tool_call",
+				"tool":   "MultiEdit",
+				"status": "completed",
+				"input": map[string]any{
+					"file_path": filepath.Join(workspace, "cmd", "feidex", "main.go"),
+				},
+			},
+			wantTitle:    "代码工具",
+			wantColor:    "orange",
+			wantSummary:  "- 编辑: `cmd/feidex/main.go`",
+			wantProgress: "Update `main.go`",
+		},
+		{
+			name: "acp_kind_fallback_read",
+			item: map[string]any{
+				"type":   "dynamic_tool_call",
+				"tool":   "custom_reader",
+				"kind":   "read",
+				"status": "completed",
+				"input": map[string]any{
+					"Path": filepath.Join(workspace, "go.mod"),
+				},
+			},
+			wantTitle:   "代码工具",
+			wantColor:   "orange",
+			wantSummary: "- 路径: `go.mod`",
+		},
+		{
+			name: "unknown_tool_uses_generic_title",
+			item: map[string]any{
+				"type":   "dynamic_tool_call",
+				"tool":   "some_brand_new_tool",
+				"status": "completed",
+				"input":  map[string]any{"k": "v"},
+			},
+			wantTitle: "工具调用",
+			wantColor: "grey",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			payload, ok := turnitem.BuildTurnItemCardPayload("item-"+tc.name, tc.item, workspace)
+			if !ok {
+				t.Fatalf("expected payload for %s", tc.name)
+			}
+			if payload.Title != tc.wantTitle || payload.Color != tc.wantColor {
+				t.Fatalf("meta = (%q, %q), want (%q, %q)", payload.Title, payload.Color, tc.wantTitle, tc.wantColor)
+			}
+			if tc.wantSummary != "" && !strings.Contains(payload.SummaryText, tc.wantSummary) {
+				t.Fatalf("summary = %q, want substring %q", payload.SummaryText, tc.wantSummary)
+			}
+			if tc.wantProgress != "" {
+				_, lines := turn.BuildWorkingCardLines("item-"+tc.name, tc.item, workspace)
+				joined := strings.Join(lines, "\n")
+				if !strings.Contains(joined, tc.wantProgress) {
+					t.Fatalf("progress lines = %q, want substring %q", joined, tc.wantProgress)
+				}
+			}
+		})
 	}
 }

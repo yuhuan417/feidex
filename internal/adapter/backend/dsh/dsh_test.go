@@ -1,6 +1,7 @@
 package dsh
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"feidex/internal/domain/submission"
+	"feidex/internal/domain/workspace"
 	"feidex/internal/dshrpc"
 )
 
@@ -57,5 +59,42 @@ func TestBuildPromptContentWithSkillAndImage(t *testing.T) {
 	}
 	if parts[1].Type != "text" || !strings.Contains(parts[1].Text, "/deploy") || !strings.Contains(parts[1].Text, "deploy now") {
 		t.Fatalf("unexpected text part: %+v", parts[1])
+	}
+}
+
+type fakeDSHConvClient struct {
+	items []dshrpc.SessionSummary
+}
+
+func (f *fakeDSHConvClient) ListSessions(context.Context, string, bool) ([]dshrpc.SessionSummary, error) {
+	return f.items, nil
+}
+func (f *fakeDSHConvClient) EnsureSession(context.Context, string, *workspace.Workspace, string, string) (string, error) {
+	return "", nil
+}
+func (f *fakeDSHConvClient) ForkSession(context.Context, string, *workspace.Workspace, string, string) (string, error) {
+	return "", nil
+}
+func (f *fakeDSHConvClient) ResetSession(string) error               { return nil }
+func (f *fakeDSHConvClient) Interrupt(context.Context, string) error { return nil }
+
+func TestConversationGatewayListFiltersWorkspaceCWD(t *testing.T) {
+	gw := ConversationGateway{
+		Client: func() ConversationClient {
+			return &fakeDSHConvClient{
+				items: []dshrpc.SessionSummary{
+					{SessionID: "d1", CWD: "/repo", Title: "Repo Session", UpdatedAt: 1000},
+					{SessionID: "d2", CWD: "/other", Title: "Other Session", UpdatedAt: 2000},
+				},
+			}
+		},
+	}
+	list, err := gw.List(context.Background(), &workspace.Workspace{Cwd: "/repo/"}, false)
+	if err != nil || len(list) != 1 || list[0].ID != "d1" {
+		t.Fatalf("List(all=false) = %+v, err=%v", list, err)
+	}
+	allList, err := gw.List(context.Background(), &workspace.Workspace{Cwd: "/repo"}, true)
+	if err != nil || len(allList) != 2 || allList[0].ID != "d2" || allList[1].ID != "d1" {
+		t.Fatalf("List(all=true) = %+v, err=%v", allList, err)
 	}
 }

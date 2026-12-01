@@ -44,6 +44,7 @@ type BackendRuntimeDeps struct {
 	stateView            *appstate.Store
 	claudeFactory        func(config.ClaudeConfig) ClaudeCore
 	dshFactory           func(config.DSHConfig) DSHCore
+	agyFactory           func(config.AGYConfig) AGYCore
 }
 
 // BackendRuntimeDeps snapshots the bundle. It is the single conversion point:
@@ -74,6 +75,7 @@ func (a *Frontend) BackendRuntimeDeps() BackendRuntimeDeps {
 		d.mcp = a.bindings.MCP
 		d.claudeFactory = a.bindings.ClaudeFactory
 		d.dshFactory = a.bindings.DSHFactory
+		d.agyFactory = a.bindings.AGYFactory
 		d.store = a.store
 		d.stateView = a.stateView
 	}

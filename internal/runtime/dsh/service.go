@@ -600,25 +600,44 @@ func (s *Service) StartSteerTurn(ctx context.Context, sessionKey, submissionID, 
 }
 
 func (s *Service) Interrupt(ctx context.Context, sessionKey string) error {
+	s.mu.Lock()
+	st := s.sessionsByKey[strings.TrimSpace(sessionKey)]
+	var (
+		sessionID string
+		hasActive bool
+	)
+	if st != nil {
+		sessionID = st.SessionID
+		hasActive = strings.TrimSpace(st.ActiveTurnID) != "" || strings.TrimSpace(st.PendingSubmissionID) != ""
+	}
+	s.mu.Unlock()
+	if sessionID == "" || !hasActive {
+		return nil
+	}
 	client, err := s.ensureClient(ctx)
 	if err != nil {
 		return err
-	}
-	s.mu.Lock()
-	st := s.sessionsByKey[strings.TrimSpace(sessionKey)]
-	var sessionID string
-	if st != nil {
-		sessionID = st.SessionID
-	}
-	s.mu.Unlock()
-	if sessionID == "" {
-		return nil
 	}
 	_, err = client.SessionCancel(ctx, dshrpc.SessionCancelParams{
 		SessionID:  sessionID,
 		ClearInbox: true,
 	})
 	return err
+}
+
+// HasActiveTurn reports whether the DSH runtime currently tracks an active or
+// starting turn for sessionKey.
+func (s *Service) HasActiveTurn(sessionKey string) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := s.sessionsByKey[strings.TrimSpace(sessionKey)]
+	if st == nil {
+		return false
+	}
+	return strings.TrimSpace(st.ActiveTurnID) != "" || strings.TrimSpace(st.PendingSubmissionID) != ""
 }
 
 func (s *Service) ModelCatalog(ctx context.Context) (dshrpc.ModelCatalogResult, error) {

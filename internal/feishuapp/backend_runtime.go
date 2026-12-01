@@ -20,6 +20,7 @@ func backendRuntimeContextForApp(d BackendRuntimeDeps) backendruntime.BackendCon
 		Codex:  d.runtime.getCodex(),
 		Claude: d.runtime.currentClaudeCore(),
 		DSH:    d.runtime.currentDSHCore(),
+		AGY:    d.runtime.currentAGYCore(),
 	}
 	ctx.BeginStartupRecoveryScope = func() func() { return beginCodexAutoThreadRecoveryScope(d.codexRecovery) }
 	ctx.ReconcileCompletedTurn = func(key string, sess *conversation.Session) *conversation.Session {
@@ -56,6 +57,12 @@ func backendRuntimeContextForApp(d BackendRuntimeDeps) backendruntime.BackendCon
 		}
 		return newDSHCore(d.dshFactory, d.cfg.DSH)
 	}
+	ctx.NewAGYCore = func() AGYCore {
+		if d.cfg == nil {
+			return nil
+		}
+		return newAGYCore(d.agyFactory, d.cfg.AGY)
+	}
 	ctx.StartCodex = func(startCtx context.Context, client CodexClient) error {
 		if client == nil || d.cfg == nil {
 			return nil
@@ -84,6 +91,11 @@ func backendRuntimeContextForApp(d BackendRuntimeDeps) backendruntime.BackendCon
 				d.backendFailure.FailDSHSessionActiveWork(sessionKey, threadID, err)
 			}
 			return
+		case domainbackend.BackendAGY:
+			if d.backendFailure != nil {
+				d.backendFailure.FailAGYSessionActiveWork(sessionKey, threadID, err)
+			}
+			return
 		}
 		failBackendActiveWork(d, domainbackend.BackendCodex, sessionKey, threadID, errorText(err))
 	}
@@ -96,7 +108,7 @@ func backendRuntime(backend string) backendruntime.BackendFacade {
 
 func currentBackendRuntimeHandle(backend string, view runtimeView) *backendruntime.BackendHandle {
 	return &backendruntime.BackendHandle{
-		Backend: backend, Codex: view.currentCodexClient(), Claude: view.currentClaudeCore(), DSH: view.currentDSHCore(),
+		Backend: backend, Codex: view.currentCodexClient(), Claude: view.currentClaudeCore(), DSH: view.currentDSHCore(), AGY: view.currentAGYCore(),
 	}
 }
 
@@ -109,6 +121,7 @@ func installBackendRuntime(deps BackendRuntimeDeps, h *backendruntime.BackendHan
 	var codex CodexClient
 	var claude ClaudeCore
 	var dsh DSHCore
+	var agy AGYCore
 	if h == nil {
 		backend = ""
 	} else {
@@ -116,6 +129,7 @@ func installBackendRuntime(deps BackendRuntimeDeps, h *backendruntime.BackendHan
 		codex = h.Codex
 		claude = h.Claude
 		dsh = h.DSH
+		agy = h.AGY
 	}
 	owner.SetBackend(normalizeRuntimeBackend(backend))
 	if deps.stateView != nil {
@@ -124,6 +138,7 @@ func installBackendRuntime(deps BackendRuntimeDeps, h *backendruntime.BackendHan
 	replaceCodexClient(deps.codexRecovery, codex)
 	deps.runtime.setClaudeCore(claude)
 	deps.runtime.setDSHCore(dsh)
+	deps.runtime.setAGYCore(agy)
 }
 
 func buildBackendRuntimeHandle(deps BackendRuntimeDeps, target string) (*backendruntime.BackendHandle, error) {

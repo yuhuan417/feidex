@@ -57,6 +57,7 @@ type CommandFeatureDependencies struct {
 	Debug                      appdebugviewcmd.DebugService
 	BackendUpgrades            backendUpgradeService
 	DSHStatus                  DSHStatusService
+	AGYStatus                  AGYStatusService
 	UpgradePresentation        upgradeRenderService
 	Upgrades                   appupgradecmd.UpgradeService
 	State                      *appstate.Store
@@ -164,6 +165,7 @@ func BuildCommandFeatureInputs(inputs CommandFeatureDependencies) CommandFeature
 		Codex:   inputs.BackendUpgrades.commandCodex,
 		Claude:  inputs.BackendUpgrades.commandClaude,
 		DSH:     inputs.DSHStatus.CommandDSH,
+		AGY:     inputs.AGYStatus.CommandAGY,
 		Upgrade: inputs.Upgrades.CommandUpgrade,
 		MenuRoot: func(sessionKey string) (map[string]any, bool) {
 			return renderCommandMenuCardData(inputs.ConfiguredBackend(), title(sessionKey, "主菜单"), inputs.Renderer, sessionKey), true
@@ -215,6 +217,9 @@ func BuildCommandFeatureInputs(inputs CommandFeatureDependencies) CommandFeature
 		MenuClaudeUpgrade: upgradeMenuRenderer(inputs.BackendUpgrades.loadClaudeUpgradeView, inputs.UpgradePresentation, upgraderender.ClaudeSpec),
 		MenuDSH: func(sessionKey string) (map[string]any, bool) {
 			return inputs.DSHStatus.RenderCard(sessionKey, ""), true
+		},
+		MenuAGY: func(sessionKey string) (map[string]any, bool) {
+			return inputs.AGYStatus.RenderCard(sessionKey, ""), true
 		},
 	}
 }

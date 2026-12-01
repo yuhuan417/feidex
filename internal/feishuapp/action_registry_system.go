@@ -12,6 +12,7 @@ type SystemCardActionInputs struct {
 	Debug               appdebugviewcmd.DebugService
 	BackendUpgrades     backendUpgradeService
 	DSHStatus           DSHStatusService
+	AGYStatus           AGYStatusService
 	BackendActions      appbackend.ActionService
 	CompleteMenuCommand func(*feishu.CardAction, string, string, string) (*callback.CardActionTriggerResponse, error)
 }
@@ -41,6 +42,12 @@ func systemCardActionHandlers(inputs SystemCardActionInputs) map[string]cardActi
 		},
 		"dsh.reconnect": func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
 			return inputs.DSHStatus.CompleteDSHReconnect(action, actionSessionKey(action))
+		},
+		"menu.agy_status": func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
+			return inputs.AGYStatus.CompleteMenuAGYStatus(action, actionSessionKey(action))
+		},
+		"agy.reconnect": func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
+			return inputs.AGYStatus.CompleteAGYReconnect(action, actionSessionKey(action))
 		},
 	}
 }

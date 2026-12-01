@@ -176,7 +176,7 @@ func availableBackendsForApp(deps BackendRuntimeDeps) []backend.AvailableBackend
 	if deps.cfg == nil {
 		return nil
 	}
-	out := make([]backend.AvailableBackend, 0, 3)
+	out := make([]backend.AvailableBackend, 0, 4)
 	for _, runtime := range backendruntime.Backends() {
 		if runtime.Kind() == domainbackend.BackendDSH {
 			socketPath := dshrpc.ResolveSocketPath(deps.cfg.DSH.SocketPath)

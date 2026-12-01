@@ -50,6 +50,7 @@ func (r WorkspaceViewRepository) WorkspaceViewSource(frontend identity.FrontendI
 		result.ClaudePermissionMode = r.Config.Claude.PermissionMode
 		result.ClaudeBypassEnabled = r.Config.Claude.DangerouslySkipPermissions
 		result.DSHPermissionMode = r.Config.DSH.PermissionMode
+		result.AGYPermissionMode = r.Config.AGY.PermissionMode
 	}
 	if r.Config != nil {
 		result.Workspaces = append([]domain.Workspace(nil), r.Config.Workspaces...)

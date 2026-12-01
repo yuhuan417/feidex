@@ -214,6 +214,16 @@ func MatchDSHCommand(fields []string) bool {
 	return CommandArgInSet(fields[1], "check", "reconnect")
 }
 
+func MatchAGYCommand(fields []string) bool {
+	if len(fields) == 1 {
+		return true
+	}
+	if len(fields) != 2 {
+		return false
+	}
+	return CommandArgInSet(fields[1], "check", "reconnect")
+}
+
 func MatchWorkspaceCommand(fields []string) bool {
 	if len(fields) == 1 {
 		return true
