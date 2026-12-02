@@ -18,6 +18,7 @@ Read these documents before making non-trivial changes:
 - Feishu event subscriptions must always pair with a handler in code: never subscribe an event the code does not handle, and remove the subscription when its handler is removed. A no-op handler is not handling. See `docs/feishu-permissions.md`.
 - The Feishu scopes and events a binary needs are self-contained in code (`internal/feishu/appconfig/requirements.go`, `internal/feishu/events.go`) and are auto-reconciled with the platform at startup; update those declarations alongside features and never rely on an external document as the runtime source of truth.
 - Prefer shared helpers and existing abstractions over duplicating similar logic in multiple packages.
+- Before committing, pushing, or releasing, run local checks aligned with `.github/workflows/go.yml`: verify `gofmt -l $(git ls-files '*.go')` is empty, run `./scripts/with_tmp_go_cache.sh go vet ./...`, run `staticcheck ./...` (when installed), and run `./scripts/with_tmp_go_cache.sh go test -race -count=1 -shuffle=on ./...` (plus `GOOS=windows go build ./...` when touching OS-specific code). Do not push until these pass cleanly.
 
 ## Practical Expectation
 
