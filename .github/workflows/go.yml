@@ -167,6 +167,8 @@ jobs:
           tar -C dist -czf dist/feidex-darwin-arm64.tar.gz feidex-darwin-arm64
           (cd dist && zip -q feidex-windows-amd64.zip feidex-windows-amd64.exe)
           (cd dist && zip -q feidex-windows-arm64.zip feidex-windows-arm64.exe)
+          plugin_tgz="$(npm pack ./plugins/dsh-feidex-bridge --pack-destination dist | tail -n 1)"
+          mv "dist/${plugin_tgz}" dist/dsh-feidex-bridge.tgz
           sha256sum \
             dist/feidex-linux-amd64 \
             dist/feidex-linux-amd64.tar.gz \
@@ -180,6 +182,7 @@ jobs:
             dist/feidex-windows-amd64.zip \
             dist/feidex-windows-arm64.exe \
             dist/feidex-windows-arm64.zip \
+            dist/dsh-feidex-bridge.tgz \
             > dist/sha256sums.txt
 
       - name: Move dev-latest tag
@@ -216,6 +219,7 @@ jobs:
             dist/feidex-windows-amd64.zip
             dist/feidex-windows-arm64.exe
             dist/feidex-windows-arm64.zip
+            dist/dsh-feidex-bridge.tgz
             dist/sha256sums.txt
 
   release-test:
@@ -290,6 +294,9 @@ jobs:
     needs: [release-test, release-build]
     runs-on: ubuntu-latest
     steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
       - name: Download release binaries
         uses: actions/download-artifact@v4
         with:
@@ -305,6 +312,8 @@ jobs:
           tar -C dist -czf dist/feidex-darwin-arm64.tar.gz feidex-darwin-arm64
           (cd dist && zip -q feidex-windows-amd64.zip feidex-windows-amd64.exe)
           (cd dist && zip -q feidex-windows-arm64.zip feidex-windows-arm64.exe)
+          plugin_tgz="$(npm pack ./plugins/dsh-feidex-bridge --pack-destination dist | tail -n 1)"
+          mv "dist/${plugin_tgz}" dist/dsh-feidex-bridge.tgz
           sha256sum \
             dist/feidex-linux-amd64 \
             dist/feidex-linux-amd64.tar.gz \
@@ -318,6 +327,7 @@ jobs:
             dist/feidex-windows-amd64.zip \
             dist/feidex-windows-arm64.exe \
             dist/feidex-windows-arm64.zip \
+            dist/dsh-feidex-bridge.tgz \
             > dist/sha256sums.txt
 
       - name: Publish GitHub release assets
@@ -339,4 +349,5 @@ jobs:
             dist/feidex-windows-amd64.zip
             dist/feidex-windows-arm64.exe
             dist/feidex-windows-arm64.zip
+            dist/dsh-feidex-bridge.tgz
             dist/sha256sums.txt

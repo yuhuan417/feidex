@@ -7,6 +7,24 @@ DeepSeek Harness (`dsh`) Web profile plugin that:
 
 ## Install into `dsh web`
 
+Choose either remote GitHub installation method (no local clone required):
+
+1. **GitHub Release tarball (recommended, fastest):**
+
+```bash
+npx @deepseek-ai/dsh@latest plugin --profile web add https://github.com/yuhuan417/feidex/releases/latest/download/dsh-feidex-bridge.tgz
+```
+
+2. **GitHub repository subdirectory (tracks default branch, or pin a ref/tag):**
+
+```bash
+npx @deepseek-ai/dsh@latest plugin --profile web add 'github:yuhuan417/feidex#path:plugins/dsh-feidex-bridge'
+# Pin a specific release tag or branch (keep quotes so the shell does not split on &):
+# npx @deepseek-ai/dsh@latest plugin --profile web add 'github:yuhuan417/feidex#v1.42.0&path:plugins/dsh-feidex-bridge'
+```
+
+3. **Local checkout (for local plugin development):**
+
 ```bash
 npx @deepseek-ai/dsh@latest plugin --profile web add /absolute/path/to/feidex/plugins/dsh-feidex-bridge
 ```

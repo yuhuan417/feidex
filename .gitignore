@@ -5,6 +5,8 @@
 /run.sh
 /feidex
 /feidex-bin
+/bin/
+/dist/
 /tmp/
 /.tmp-*/
 *.log

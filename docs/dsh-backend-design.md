@@ -25,7 +25,7 @@ DSH Web Agent runtime & persistent session store (shared with browser Web UI)
 
 ### 关键设计决策
 
-1. **安装与运行**：用户通过 `npx @deepseek-ai/dsh@latest plugin --profile web add /abs/path/to/feidex/plugins/dsh-feidex-bridge` 将零依赖纯 ESM 插件装入 `web` profile，然后继续按原方式运行 `npx @deepseek-ai/dsh@latest web`。插件自动监听 `~/.dsh/feidex-bridge.sock`（权限 `0600`，可通过 `DSH_FEIDEX_BRIDGE_SOCKET` 或 `[dsh].socket_path` 覆盖）。
+1. **安装与运行**：用户可通过 GitHub Release 产物（推荐：`npx @deepseek-ai/dsh@latest plugin --profile web add https://github.com/yuhuan417/feidex/releases/latest/download/dsh-feidex-bridge.tgz`）、GitHub 仓库子目录（`npx @deepseek-ai/dsh@latest plugin --profile web add 'github:yuhuan417/feidex#path:plugins/dsh-feidex-bridge'`）或本地源码路径（`/abs/path/to/feidex/plugins/dsh-feidex-bridge`）将零依赖纯 ESM 插件装入 `web` profile，然后继续按原方式运行 `npx @deepseek-ai/dsh@latest web`。插件自动监听 `~/.dsh/feidex-bridge.sock`（权限 `0600`，可通过 `DSH_FEIDEX_BRIDGE_SOCKET` 或 `[dsh].socket_path` 覆盖）。
 2. **共享对话与双向同步**：
    - 飞书创建的会话会注册到 DSH `workspaceRegistry`，在 DSH Web 侧栏立即可见；`/session list` 与 `/session resume` 可直接切换 Web 端创建的会话。
    - 对已绑定到飞书的 DSH 会话，在 DSH Web 端手动发起的 turn 或 DSH `goals` 自动续跑的轮次都会通过 `session/event` 推送到 Feidex，自动在飞书创建锚点卡片（`AdoptExternalTurn`）并同步流式输出；用户在飞书回复该卡片可直接 steer 到该 turn。

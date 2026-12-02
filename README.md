@@ -80,8 +80,13 @@ go build -o bin/feidex ./cmd/feidex
 # 准备配置（也可用 `feidex feishu setup` 走二维码授权；字段说明见「文档 → 配置参考」）
 cp config.example.toml config.toml
 
-# 如需接入 DeepSeek Harness (dsh web) 共享会话：
-npx @deepseek-ai/dsh@latest plugin --profile web add /path/to/feidex/plugins/dsh-feidex-bridge
+# 如需接入 DeepSeek Harness (dsh web) 共享会话，任选以下一种方式安装插件：
+# 方式 1（推荐）：从 GitHub Release 产物直接安装
+npx @deepseek-ai/dsh@latest plugin --profile web add https://github.com/yuhuan417/feidex/releases/latest/download/dsh-feidex-bridge.tgz
+# 方式 2：从 GitHub 仓库子目录直接安装（支持用 #main&path:... 或 #v1.42.0&path:... 指定分支/标签）
+# npx @deepseek-ai/dsh@latest plugin --profile web add 'github:yuhuan417/feidex#path:plugins/dsh-feidex-bridge'
+# 本地源码调试：
+# npx @deepseek-ai/dsh@latest plugin --profile web add /path/to/feidex/plugins/dsh-feidex-bridge
 npx @deepseek-ai/dsh@latest web
 # 并在 config.toml 中设置 backend = "dsh"（或启动后在飞书发 /backend 选择 DSH）
 
