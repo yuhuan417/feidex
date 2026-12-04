@@ -81,9 +81,12 @@ type turnbindingSnapshot = turnbindingClaudeSnapshot
 type turnbindingClaudeSnapshot = turnbinding.ClaudeThreadUsageSnapshot
 
 // ConversationBackendProvider narrows conversation backend access to the
-// usage body rendering method.
+// usage body rendering methods. RenderUsageBody must accept a nil session so
+// account-level information (such as AGY quota) can still be shown before a
+// thread exists. UsageCardColor returns "" to keep the default card color.
 type ConversationBackendProvider interface {
 	RenderUsageBody(sess *conversation.Session) string
+	UsageCardColor(sess *conversation.Session) string
 }
 
 // WorkspaceConfigProvider narrows workspace config access.
@@ -650,12 +653,26 @@ func (s UsageService) CommandUsage(msg *feishu.InboundMessage, args []string) er
 func (s UsageService) RenderUsageCard(sessionKey string) map[string]any {
 	sess := s.app.DebugAppState().Session(sessionKey)
 	body := s.app.DebugPrimaryConversationMissingLabel(ConfiguredBackend(s.app)) + "。"
-	if sess != nil && strings.TrimSpace(sess.ActiveThreadID) != "" {
-		body = s.app.DebugConversationBackend().RenderUsageBody(sess)
+	color := "blue"
+	if backend := s.app.DebugConversationBackend(); backend != nil {
+		body = backend.RenderUsageBody(sess)
+		if quotaColor := strings.TrimSpace(backend.UsageCardColor(sess)); quotaColor != "" {
+			color = quotaColor
+		}
+	}
+	buttons := make([]feishu.Button, 0, 1)
+	if s.app.Backend() == domainbackend.BackendAGY {
+		// Re-runs /usage through the same async card action, so the quota
+		// lookup stays off the callback budget and the card is patched in place.
+		buttons = append(buttons, feishu.Button{
+			Text:  "刷新配额",
+			Type:  "default",
+			Value: map[string]any{"action": "menu.usage", "session_key": sessionKey},
+		})
 	}
 	return menuutil.PageCard{
-		Node: "menu.usage", SessionKey: sessionKey, Title: "Token Usage", Color: "blue",
-		Body: body,
+		Node: "menu.usage", SessionKey: sessionKey, Title: "Token Usage", Color: color,
+		Body: body, Buttons: buttons,
 	}.Render()
 }
 

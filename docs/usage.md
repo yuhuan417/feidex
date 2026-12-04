@@ -117,6 +117,7 @@
   - 查看当前 thread 的历史记录
 - `/usage`
   - 查看当前 thread 的累计 token usage
+  - AGY 后端会先渲染账户配额（weekly / 5 小时剩余比例与重置时间，数据来自 `agy usage --json`），再渲染当前 session 的 token usage；配额查询结果缓存 60 秒
 - `/model`
   - 打开模型选择与推理强度配置
   - 在群聊中，`/model set` 和 `/model effort` 修改当前 bot 在当前群内的覆盖；`/model plan` 和 Claude 候选模型管理仍是 bot/frontend 默认配置，建议私聊 bot 配置
@@ -334,6 +335,7 @@ Claude 后端（`claude`）的审批与提问卡片还有两条额外约定：
 
 - `/usage`
   - 查看当前 thread 的累计 token usage，包括 input、cached input、output 和 reasoning output
+  - AGY 后端额外展示账户配额：按模型组列出 weekly / 5 小时剩余比例、重置时间与倒计时，卡片颜色随最低剩余量变化（≤10% 橙色、用尽红色）；数据来自 `agy usage --json`，结果缓存 60 秒，失败时保留上一次快照并标注刷新失败
 - turn 通知和最终输出
   - 会附带本次 token usage、耗时，以及可用时的 `context left`
 - `/debug`、`/debug on`、`/debug off`

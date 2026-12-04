@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"feidex/internal/adapter/feishu/turnitem"
+	"feidex/internal/agycli"
 	"feidex/internal/agyrpc"
 	"feidex/internal/config"
 	domainmodelconfig "feidex/internal/domain/modelconfig"
@@ -70,6 +71,8 @@ type Deps struct {
 	Session       SessionDeps
 	AsyncRunner   func(func())
 	ClientFactory func(context.Context, agyrpc.ClientOptions) (*agyrpc.Client, error)
+	// QuotaRunner executes `agy usage --json`; nil uses the real CLI.
+	QuotaRunner agycli.Runner
 }
 
 type pendingPermission struct {
@@ -152,6 +155,9 @@ type Service struct {
 	pendingAsks     map[string]*pendingAskQuestion
 	closed          bool
 
+	quota        quotaState
+	quotaTimeout time.Duration
+
 	seqCounter atomic.Uint64
 }
 
@@ -160,7 +166,7 @@ func NewService(deps Deps) *Service {
 	if cmd == "" {
 		cmd = "agy"
 	}
-	return &Service{
+	service := &Service{
 		deps: deps,
 		cfg:  deps.Cfg,
 		status: appruntime.AGYStatus{
@@ -174,7 +180,11 @@ func NewService(deps Deps) *Service {
 		replayCollector: make(map[string]*historyCollector),
 		pendingPerms:    make(map[string]*pendingPermission),
 		pendingAsks:     make(map[string]*pendingAskQuestion),
+		quotaTimeout:    defaultAGYQuotaTimeout,
 	}
+	service.quota.ttl = defaultAGYQuotaTTL
+	service.quota.errTTL = defaultAGYQuotaErrorTTL
+	return service
 }
 
 func (s *Service) baseCtx() context.Context {

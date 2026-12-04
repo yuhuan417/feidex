@@ -2,6 +2,7 @@ package feishuapp
 
 import (
 	"context"
+	"errors"
 	configadapter "feidex/internal/adapter/config"
 	appdebugviewcmd "feidex/internal/adapter/feishu/debugviewcmd"
 	appthreadmenu "feidex/internal/adapter/feishu/threadmenu"
@@ -9,6 +10,7 @@ import (
 	"feidex/internal/adapter/feishu/workspacecmd"
 	appstate "feidex/internal/adapter/storage/json/scoped"
 	"feidex/internal/application/fileshare"
+	appusageview "feidex/internal/application/presentation/usageview"
 	workspaceapp "feidex/internal/application/workspace"
 	"feidex/internal/config"
 	domainbackend "feidex/internal/domain/backend"
@@ -19,9 +21,16 @@ import (
 	frontendruntime "feidex/internal/runtime"
 	"feidex/internal/state"
 	"strings"
+	"time"
 
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 )
+
+// agyQuotaReadTimeout bounds the quota lookup performed while rendering the
+// usage card. The CLI call is a network round trip (several seconds), so the
+// card callback path runs this asynchronously; this cap only keeps a direct
+// slash command from hanging indefinitely.
+const agyQuotaReadTimeout = 15 * time.Second
 
 type debugFileSharer interface {
 	ShareLocalFile(context.Context, feishu.SharedFileRequest) (feishu.SharedFileResult, error)
@@ -76,6 +85,14 @@ func BuildDebugViewDependencies(inputs DebugViewInputs) appdebugviewcmd.Dependen
 			runtimeState: runtimeState,
 			threadLabel:  appthreadmenu.SessionCurrentThreadLabel,
 			missingLabel: primaryConversationMissingLabel,
+			agyQuota: func(ctx context.Context) (frontendruntime.AGYQuota, error) {
+				core := runtimeDeps.runtime.currentAGYCore()
+				if core == nil {
+					return frontendruntime.AGYQuota{}, errors.New("AGY runtime 未初始化")
+				}
+				return core.Quota(ctx)
+			},
+			context: runtimeDeps.contextFn,
 		},
 		WorkspaceConfigProvider: debugWorkspaceConfigAdapter{configuration: inputs.WorkspaceConfiguration},
 		WorkspaceRenderProvider: debugWorkspaceRenderAdapter{render: inputs.WorkspacePresentation.RenderPathPickerCard},
@@ -115,19 +132,25 @@ type debugConversationBackendAdapter struct {
 	runtimeState debugRuntimeStateAdapter
 	threadLabel  func(*conversation.Session) string
 	missingLabel func(string) string
+	// agyQuota returns the account quota snapshot reported by `agy usage`.
+	// Nil disables the quota section.
+	agyQuota func(context.Context) (frontendruntime.AGYQuota, error)
+	// context returns the frontend lifecycle context used for quota lookups.
+	context func() context.Context
 }
 
 func (a debugConversationBackendAdapter) RenderUsageBody(sess *conversation.Session) string {
 	backend := a.backend()
-	if backend == domainbackend.BackendClaude || backend == domainbackend.BackendDSH || backend == domainbackend.BackendAGY {
+	if backend == domainbackend.BackendAGY {
+		return a.renderAGYUsageBody(sess)
+	}
+	if backend == domainbackend.BackendClaude || backend == domainbackend.BackendDSH {
 		if sess == nil || strings.TrimSpace(sess.ActiveThreadID) == "" {
 			return a.missingLabel(backend) + "。"
 		}
 		noun := "Claude"
 		if backend == domainbackend.BackendDSH {
 			noun = "DSH"
-		} else if backend == domainbackend.BackendAGY {
-			noun = "AGY"
 		}
 		body := "当前会话暂无 " + noun + " usage 数据。"
 		if a.runtimeState.tracker != nil {
@@ -149,6 +172,73 @@ func (a debugConversationBackendAdapter) RenderUsageBody(sess *conversation.Sess
 		body = appdebugviewcmd.RenderThreadUsageCardBody(a.threadLabel(sess), sess.ActiveThreadID, usage, contextLine)
 	}
 	return body
+}
+
+// renderAGYUsageBody always renders the account quota first: the CLI's /usage
+// is account-scoped and remains useful before a thread exists.
+func (a debugConversationBackendAdapter) renderAGYUsageBody(sess *conversation.Session) string {
+	quota, quotaErr := a.agyQuotaView()
+	parts := []string{appusageview.RenderAGYQuotaBody(quota, time.Now())}
+	if warning := appusageview.RenderAGYQuotaWarning(quotaErr); warning != "" {
+		parts = append(parts, warning)
+	}
+	if sess == nil || strings.TrimSpace(sess.ActiveThreadID) == "" {
+		parts = append(parts, a.missingLabel(domainbackend.BackendAGY)+"。")
+		return strings.Join(parts, "\n\n")
+	}
+	body := "当前会话暂无 AGY usage 数据。"
+	if a.runtimeState.tracker != nil {
+		if usage, ok := a.runtimeState.tracker.GetClaudeThreadUsage(sess.ActiveThreadID); ok {
+			body = appdebugviewcmd.RenderClaudeThreadUsageCardBody(a.threadLabel(sess), sess.ActiveThreadID, usage)
+		}
+	}
+	parts = append(parts, body)
+	return strings.Join(parts, "\n\n")
+}
+
+func (a debugConversationBackendAdapter) UsageCardColor(sess *conversation.Session) string {
+	if a.backend() != domainbackend.BackendAGY {
+		return ""
+	}
+	quota, _ := a.agyQuotaView()
+	if len(quota.Groups) == 0 {
+		return "grey"
+	}
+	return appusageview.AGYQuotaCardColor(quota)
+}
+
+func (a debugConversationBackendAdapter) agyQuotaView() (appusageview.AGYQuota, error) {
+	if a.agyQuota == nil {
+		return appusageview.AGYQuota{}, nil
+	}
+	ctx := context.Background()
+	if a.context != nil {
+		if base := a.context(); base != nil {
+			ctx = base
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, agyQuotaReadTimeout)
+	defer cancel()
+	report, err := a.agyQuota(ctx)
+	return agyQuotaView(report), err
+}
+
+func agyQuotaView(report frontendruntime.AGYQuota) appusageview.AGYQuota {
+	view := appusageview.AGYQuota{FetchedAt: report.FetchedAt}
+	for _, group := range report.Groups {
+		decoded := appusageview.AGYQuotaGroup{Name: group.Name}
+		for _, bucket := range group.Buckets {
+			decoded.Buckets = append(decoded.Buckets, appusageview.AGYQuotaBucket{
+				ID:                bucket.ID,
+				Name:              bucket.Name,
+				Window:            bucket.Window,
+				RemainingFraction: bucket.RemainingFraction,
+				ResetTime:         bucket.ResetTime,
+			})
+		}
+		view.Groups = append(view.Groups, decoded)
+	}
+	return view
 }
 
 type debugWorkspaceConfigAdapter struct{ configuration *workspacecmd.ConfigService }

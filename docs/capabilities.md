@@ -59,7 +59,7 @@
 | `/quiet`、`/debug`、`/download`、`/upgrade`、`/status` | 本地处理 | 本地处理 | 本地处理 | 本地处理 | Feidex 本地产品能力；DSH 侧另有 `/dsh`，AGY 侧另有 `/agy`（连接状态/探测/重连）。 |
 | `/interrupt`、`/stop` | 本地入口，backend 特化 | 本地入口，backend 特化 | 本地入口，backend 特化 | 本地入口，backend 特化 | Codex 走 `turn/interrupt`；Claude 走 Claude runtime；DSH 与 AGY 走 `session/cancel`。 |
 | `/history` | 本地入口，backend 特化 | 本地入口，backend 特化 | 本地入口，backend 特化 | 本地入口，backend 特化 | Codex 读 `thread/read`；Claude 读本地 JSONL；DSH 读 `session/read`；AGY 通过 `session/load` 重放与本地 `agy` CLI 共享的历史。 |
-| `/usage` | 本地入口，backend 特化 | 本地入口，backend 特化 | 本地入口，backend 特化 | 本地入口，backend 特化 | 四端均可用；AGY 来源于 ACP `usage_update` (`used / size`)。 |
+| `/usage` | 本地入口，backend 特化 | 本地入口，backend 特化 | 本地入口，backend 特化 | 本地入口，backend 特化 | 四端均可用；AGY 先展示 `agy usage --json` 的账户配额（weekly / 5 小时，60s 缓存），再展示 ACP `usage_update` (`used / size`) 的会话用量。 |
 | `/model`、`/effort` | 本地入口，backend 特化 | 本地入口，backend 特化 | 本地入口，backend 特化 | 本地入口，backend 特化 | AGY 动态同步 ACP `configOptions` 中的 `model` 与 `thought_level`，不提供辅助模型子页面。 |
 | `/plan` | 本地处理 | 非本地 | 本地处理 | 本地处理 | Codex 走 `plan` collaboration mode；DSH 走原生 `plan/get` / `plan/set`；AGY 走 ACP `session/set_config_option(mode)`。 |
 | `/goal` | 本地处理 | 非本地 | 本地处理 | 本地处理 | Codex 走本地 goal 管理；DSH 走原生 `goal/*`；AGY 通过 `/goal <objective>` 转发给 AGY 原生自主模式。 |

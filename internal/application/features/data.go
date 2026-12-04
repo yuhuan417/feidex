@@ -244,7 +244,7 @@ var registry = []Spec{
 		Commands: []CommandSpec{{ID: "usage", Names: []string{"/usage"}, HelpGroup: "常用工具", HelpEntries: []HelpCommandSpec{{Command: "/usage", Summary: "查看当前 thread 的累计 token usage。"}}, Backends: map[string]CommandBackendSpec{
 			appruntime.BackendClaude: {HelpEntries: []HelpCommandSpec{{Command: "/usage", Summary: "查看当前 session 的累计 token usage。"}}},
 			appruntime.BackendDSH:    {HelpEntries: []HelpCommandSpec{{Command: "/usage", Summary: "查看当前 session 的累计 token usage。"}}},
-			appruntime.BackendAGY:    {HelpEntries: []HelpCommandSpec{{Command: "/usage", Summary: "查看当前 session 的累计 token usage。"}}},
+			appruntime.BackendAGY:    {HelpEntries: []HelpCommandSpec{{Command: "/usage", Summary: "查看账户配额（weekly / 5 小时）与当前 session 的累计 token usage。"}}},
 		}}},
 		Nodes: []MenuNode{
 			{Action: "menu.usage", Label: "Token 消耗", Parent: "menu.tools"},

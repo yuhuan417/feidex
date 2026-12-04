@@ -127,3 +127,9 @@ func (s AsyncCardActionService) CompleteRendered(
 		Card:  rawCard(preparingCard),
 	}, nil
 }
+
+// ready reports whether asynchronous command execution is wired. Callers fall
+// back to the synchronous path when it is not.
+func (s AsyncCardActionService) ready() bool {
+	return s.lifecycle != nil && s.commands.handleCommand != nil
+}

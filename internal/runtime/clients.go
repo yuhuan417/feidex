@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"feidex/internal/agycli"
 	"feidex/internal/agyrpc"
 	"feidex/internal/codexrpc"
 	"feidex/internal/config"
@@ -145,6 +146,11 @@ type AGYModelCatalog struct {
 	TierName        string
 }
 
+// AGYQuota is one account quota snapshot reported by the agy CLI. It covers
+// the weekly and five-hour limits that `agy usage` prints, not the per-session
+// context window usage carried by ACP.
+type AGYQuota = agycli.Report
+
 // AGYCore is the interface for the Antigravity ACP runtime service.
 type AGYCore interface {
 	Probe(context.Context) (AGYStatus, error)
@@ -172,6 +178,10 @@ type AGYCore interface {
 	Compact(context.Context, string) error
 	SkillsList(context.Context, string) ([]agyrpc.AvailableCommand, error)
 	StartGoal(context.Context, string, string, string, string) error
+	// Quota returns the account-wide weekly/five-hour quota reported by
+	// `agy usage`. It is cached by the runtime and does not require a live ACP
+	// connection.
+	Quota(context.Context) (AGYQuota, error)
 
 	ResolveApproval(string, string) error
 	ResolveUserInput(string, map[string]string) error

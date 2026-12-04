@@ -26,8 +26,19 @@ Feidex integrates Google Antigravity (`agy`) as a first-class backend (`backend 
 | Compact | Sends `"/compact"` via `session/prompt` |
 | Skills | Cached from `available_commands_update` notifications |
 | Goal | Dispatches `"/goal <objective>"` via `session/prompt` |
-| Usage | Tracked from `usage_update` (`used / size`) |
+| Usage | `/usage` renders the account quota from `agy usage --json` (weekly / 5-hour buckets with reset times) plus per-session token usage tracked from `usage_update` (`used / size`); see [Quota](#quota) |
 | Status & diagnostics | `/agy`, `/agy check`, `/agy reconnect` |
+
+## Quota
+
+`/usage` is the account-level quota surface, mirroring the CLI's own `/usage`:
+
+- **Source**: `internal/agycli` runs `agy usage --json` as a one-shot subprocess. This is not ACP: the protocol has no quota RPC, and `usage_update` only carries the session context window (`used / size`).
+- **Cache**: `internal/runtime/agy` keeps the snapshot for 60 seconds and shares one in-flight lookup, so repeated card renders and `/usage` calls do not each pay for a network round trip (several seconds). Once a snapshot passes half its TTL, serving it also schedules one background refresh, so the next render is warm without polling while idle.
+- **Failure handling**: a failed refresh keeps the last known snapshot, reports the error inline, and suppresses retries for 30 seconds.
+- **Card**: the quota section is rendered by `internal/application/presentation/usageview` from a presentation view, so the runtime stays free of Feishu formatting. Bucket order follows the CLI (weekly, then 5-hour) and the `1970` reset placeholder renders as `无活动窗口`. Card color follows the lowest remaining active bucket: `red` when exhausted, `orange` at ≤10%, `grey` when unavailable, otherwise `blue`.
+- **Callback path**: `menu.usage` for AGY runs `/usage` through the async card action path. The CLI lookup takes seconds, so the callback acknowledges with a preparing card and patches the final card when the query completes; the direct `/usage` slash command renders synchronously under a 15 second cap.
+- **Auth modes**: the subprocess shares the CLI credential store with the long-lived `agy acp` process; the 60 second cache bounds concurrent token refreshes, and failures are surfaced instead of retried aggressively. `GEMINI_API_KEY` logins have no account quota to report. The CLI exits non-zero for those, and the card shows the CLI's explanation instead of a quota table.
 
 ## Known Limitations
 

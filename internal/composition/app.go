@@ -783,7 +783,8 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 			BindingCommands: bindings.BindingCommands, CompleteMenuCommand: menuCommands.Complete,
 		}, feishuapp.ToolsCardActionInputs{
 			CompleteMenuCommand: menuCommands.Complete, Skills: bindings.SkillCommands,
-			Backend: configuredBackend, State: frontend.State(), Renderer: feishuClient,
+			AsyncActions: asyncCardActions,
+			Backend:      configuredBackend, State: frontend.State(), Renderer: feishuClient,
 			RuntimeSettings: bindings.RuntimeSettings,
 			QuietMode:       feishuapp.ConfiguredQuietModeBuilder(frontend.Config(), frontend.ConfigMu(), frontendConfigIndex),
 		}, feishuapp.ThreadForkCardActionInputs{
