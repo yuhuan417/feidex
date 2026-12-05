@@ -143,7 +143,7 @@ func TestFrontendIdleState(t *testing.T) {
 					t.Fatalf("UpsertSession(staged) error = %v", err)
 				}
 			},
-			want: "当前仍有暂存图片待提交",
+			want: "当前仍有暂存附件待提交",
 		},
 		{
 			name: "non idle status blocks idle",

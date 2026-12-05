@@ -48,8 +48,9 @@ func RemoveString(values []string, target string) []string {
 	return out
 }
 
-// StagedImageAttachments converts staged images to submission attachments,
-// skipping any images without a local path.
+// StagedImageAttachments converts staged attachments to submission
+// attachments, skipping any entry without a local path. The staged kind is
+// preserved so a staged file is not forwarded to a backend as image data.
 func StagedImageAttachments(images []conversation.SessionStagedImage) []domainsubmission.SubmissionAttachment {
 	if len(images) == 0 {
 		return nil
@@ -60,12 +61,22 @@ func StagedImageAttachments(images []conversation.SessionStagedImage) []domainsu
 			continue
 		}
 		attachments = append(attachments, domainsubmission.SubmissionAttachment{
-			Kind:      "image",
+			Kind:      stagedAttachmentKind(image.Kind),
 			Name:      image.Name,
 			LocalPath: image.LocalPath,
 		})
 	}
 	return attachments
+}
+
+// stagedAttachmentKind returns the kind captured when the attachment was
+// staged. Entries persisted before kinds were tracked have none and were
+// always images.
+func stagedAttachmentKind(kind string) string {
+	if trimmed := strings.TrimSpace(kind); trimmed != "" {
+		return trimmed
+	}
+	return "image"
 }
 
 // StagedImageSourceMessageIDs extracts unique source message IDs from

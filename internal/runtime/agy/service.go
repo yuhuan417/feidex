@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -26,6 +25,7 @@ import (
 	domainmodelconfig "feidex/internal/domain/modelconfig"
 	domainsubmission "feidex/internal/domain/submission"
 	domainturn "feidex/internal/domain/turn"
+	"feidex/internal/filetype"
 	appruntime "feidex/internal/runtime"
 )
 
@@ -1437,10 +1437,8 @@ func (s *Service) StartGoal(ctx context.Context, sessionKey, threadID, turnID, g
 }
 
 func buildPromptBlocks(prompt string, imagePaths []string) ([]agyrpc.ContentBlock, error) {
-	blocks := make([]agyrpc.ContentBlock, 0, 1+len(imagePaths))
-	if text := strings.TrimSpace(prompt); text != "" {
-		blocks = append(blocks, agyrpc.ContentBlock{Type: "text", Text: prompt})
-	}
+	var references []string
+	images := make([]agyrpc.ContentBlock, 0, len(imagePaths))
 	for _, imgPath := range imagePaths {
 		imgPath = strings.TrimSpace(imgPath)
 		if imgPath == "" {
@@ -1451,37 +1449,35 @@ func buildPromptBlocks(prompt string, imagePaths []string) ([]agyrpc.ContentBloc
 			slog.Warn("agy: failed to read image attachment", "path", imgPath, "error", err)
 			continue
 		}
-		mimeType := detectImageMIME(imgPath, raw)
-		blocks = append(blocks, agyrpc.ContentBlock{
+		mediaType, ok := filetype.ImageMediaType(raw)
+		if !ok {
+			// ACP forwards image bytes to the model; a non-image file must be
+			// referenced by path instead of being mislabeled as image/png.
+			references = append(references, fmt.Sprintf("[附件 %s: %s]", filepath.Base(imgPath), imgPath))
+			continue
+		}
+		images = append(images, agyrpc.ContentBlock{
 			Type:     "image",
 			Data:     base64.StdEncoding.EncodeToString(raw),
-			MimeType: mimeType,
+			MimeType: mediaType,
 		})
 	}
+	if len(references) > 0 {
+		if trimmed := strings.TrimSpace(prompt); trimmed != "" {
+			prompt = strings.Join(references, "\n") + "\n" + trimmed
+		} else {
+			prompt = strings.Join(references, "\n")
+		}
+	}
+	blocks := make([]agyrpc.ContentBlock, 0, 1+len(images))
+	if text := strings.TrimSpace(prompt); text != "" {
+		blocks = append(blocks, agyrpc.ContentBlock{Type: "text", Text: prompt})
+	}
+	blocks = append(blocks, images...)
 	if len(blocks) == 0 {
 		blocks = append(blocks, agyrpc.ContentBlock{Type: "text", Text: prompt})
 	}
 	return blocks, nil
-}
-
-func detectImageMIME(path string, data []byte) string {
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".png":
-		return "image/png"
-	case ".jpg", ".jpeg":
-		return "image/jpeg"
-	case ".gif":
-		return "image/gif"
-	case ".webp":
-		return "image/webp"
-	}
-	if len(data) > 0 {
-		detected := http.DetectContentType(data)
-		if strings.HasPrefix(detected, "image/") {
-			return detected
-		}
-	}
-	return "image/png"
 }
 
 func mergeToolCallUpdate(prev, next agyrpc.SessionUpdate) agyrpc.SessionUpdate {

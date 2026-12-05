@@ -54,6 +54,27 @@ func TestPendingQueueServiceStageInboundImagesForSession(t *testing.T) {
 	if sess == nil || len(sess.StagedImages) != 1 || sess.Status != "queued" {
 		t.Fatalf("session after stage = %+v", sess)
 	}
+	if sess.StagedImages[0].Kind != "image" {
+		t.Fatalf("staged kind = %q, want image", sess.StagedImages[0].Kind)
+	}
+
+	fileMsg := &feishu.InboundMessage{
+		MessageID:     "file-2",
+		ChatID:        "chat-1",
+		ChatType:      "group",
+		UserID:        "user-1",
+		RootMessageID: "root-2",
+		Attachments:   []feishu.Attachment{{Kind: "file", ResourceKey: "file-key"}},
+	}
+	if err := svc.StageInboundImagesForSession(fileMsg, "sess-2", func(_ *feishu.InboundMessage, _, _ string) ([]domainsubmission.SubmissionAttachment, error) {
+		return []domainsubmission.SubmissionAttachment{{Kind: "file", Name: "debug.tar.gz", LocalPath: "/tmp/debug.tar.gz"}}, nil
+	}); err != nil {
+		t.Fatalf("StageInboundImagesForSession(file) error = %v", err)
+	}
+	stagedFile := app.store.GetSession("sess-2")
+	if stagedFile == nil || len(stagedFile.StagedImages) != 1 || stagedFile.StagedImages[0].Kind != "file" {
+		t.Fatalf("staged file = %+v", stagedFile)
+	}
 	if len(app.added) == 0 || app.added[0] != "img-1:"+appsubmission.QueueReactionEmoji {
 		t.Fatalf("added reactions = %+v, want queue reaction", app.added)
 	}

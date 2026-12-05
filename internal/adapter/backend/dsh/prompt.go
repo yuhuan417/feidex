@@ -3,19 +3,23 @@ package dsh
 import (
 	"encoding/base64"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"feidex/internal/domain/submission"
 	"feidex/internal/dshrpc"
+	"feidex/internal/filetype"
 )
 
-// BuildPromptContent encodes Feidex submission text, skills, and local image paths
-// into DSH prompt content blocks.
+// BuildPromptContent encodes Feidex submission text, skills, and local
+// attachment paths into DSH prompt content blocks. Only real raster images
+// become image blocks; any other file is referenced by path so the agent can
+// read it from the workspace instead of the attachment pipeline rejecting it.
 func BuildPromptContent(text string, skills []submission.SubmissionSkill, imagePaths []string) ([]dshrpc.PromptContentPart, error) {
 	parts := make([]dshrpc.PromptContentPart, 0, len(imagePaths)+1)
+	body := buildPromptText(text, skills)
+	var references []string
 	for _, imgPath := range imagePaths {
 		imgPath = strings.TrimSpace(imgPath)
 		if imgPath == "" {
@@ -23,12 +27,18 @@ func BuildPromptContent(text string, skills []submission.SubmissionSkill, imageP
 		}
 		raw, err := os.ReadFile(imgPath)
 		if err != nil {
-			return nil, fmt.Errorf("read image %q: %w", imgPath, err)
+			return nil, fmt.Errorf("read attachment %q: %w", imgPath, err)
 		}
 		if len(raw) == 0 {
 			continue
 		}
-		mediaType := detectImageMediaType(imgPath, raw)
+		mediaType, ok := filetype.ImageMediaType(raw)
+		if !ok {
+			// DSH decodes image bytes on admission; forwarding a non-image
+			// file fails the whole turn with session/attachment-invalid.
+			references = append(references, fmt.Sprintf("[附件 %s: %s]", filepath.Base(imgPath), imgPath))
+			continue
+		}
 		parts = append(parts, dshrpc.PromptContentPart{
 			Type:      "image",
 			MediaType: mediaType,
@@ -36,8 +46,12 @@ func BuildPromptContent(text string, skills []submission.SubmissionSkill, imageP
 			Name:      filepath.Base(imgPath),
 		})
 	}
-
-	body := buildPromptText(text, skills)
+	if len(references) > 0 {
+		if body != "" {
+			references = append(references, body)
+		}
+		body = strings.Join(references, "\n")
+	}
 	if body != "" {
 		parts = append(parts, dshrpc.PromptContentPart{
 			Type: "text",
@@ -81,23 +95,4 @@ func buildPromptText(text string, skills []submission.SubmissionSkill) string {
 		return prefix.String()
 	}
 	return prefix.String() + "\n\n" + text
-}
-
-func detectImageMediaType(path string, raw []byte) string {
-	ext := strings.ToLower(filepath.Ext(path))
-	switch ext {
-	case ".png":
-		return "image/png"
-	case ".jpg", ".jpeg":
-		return "image/jpeg"
-	case ".gif":
-		return "image/gif"
-	case ".webp":
-		return "image/webp"
-	}
-	detected := http.DetectContentType(raw)
-	if strings.HasPrefix(detected, "image/") {
-		return detected
-	}
-	return "image/png"
 }

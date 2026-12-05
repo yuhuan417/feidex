@@ -70,9 +70,14 @@ type SessionActiveOperation struct {
 	StartedAt    int64  `json:"started_at,omitempty"`
 }
 
+// SessionStagedImage is one attachment staged by an attachment-only message
+// and folded into the next submission. The name predates file staging; Kind is
+// the original Feishu attachment kind ("image", "file", ...) and empty means
+// an entry written before kinds were tracked, which was always an image.
 type SessionStagedImage struct {
 	SourceMessageID string `json:"source_message_id"`
 	RootMessageID   string `json:"root_message_id,omitempty"`
+	Kind            string `json:"kind,omitempty"`
 	Name            string `json:"name"`
 	LocalPath       string `json:"local_path"`
 	CreatedAt       int64  `json:"created_at"`

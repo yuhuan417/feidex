@@ -107,6 +107,7 @@ func (s PendingQueueService) StageInboundImagesForSession(msg *application.Inbou
 		staged = append(staged, conversation.SessionStagedImage{
 			SourceMessageID: msg.MessageID,
 			RootMessageID:   firstNonEmpty(strings.TrimSpace(msg.RootMessageID), strings.TrimSpace(msg.MessageID)),
+			Kind:            strings.TrimSpace(attachment.Kind),
 			Name:            attachment.Name,
 			LocalPath:       attachment.LocalPath,
 			CreatedAt:       now,

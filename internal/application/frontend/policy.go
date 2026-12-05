@@ -52,7 +52,7 @@ func (a Activity) IdleBlockedReason(allowedMessageTraffic int) string {
 			return "当前仍有排队中的消息"
 		}
 		if len(sess.StagedImages) > 0 {
-			return "当前仍有暂存图片待提交"
+			return "当前仍有暂存附件待提交"
 		}
 		status := strings.TrimSpace(sess.Status)
 		if status == "" {

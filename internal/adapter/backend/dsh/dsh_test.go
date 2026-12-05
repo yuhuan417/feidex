@@ -44,7 +44,7 @@ func TestBuildThreadHistory(t *testing.T) {
 
 func TestBuildPromptContentWithSkillAndImage(t *testing.T) {
 	imgPath := filepath.Join(t.TempDir(), "test.png")
-	if err := os.WriteFile(imgPath, []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a}, 0o600); err != nil {
+	if err := os.WriteFile(imgPath, []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a}, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	parts, err := BuildPromptContent("deploy now", []submission.SubmissionSkill{{Name: "deploy"}}, []string{imgPath})
@@ -96,5 +96,50 @@ func TestConversationGatewayListFiltersWorkspaceCWD(t *testing.T) {
 	allList, err := gw.List(context.Background(), &workspace.Workspace{Cwd: "/repo"}, true)
 	if err != nil || len(allList) != 2 || allList[0].ID != "d2" || allList[1].ID != "d1" {
 		t.Fatalf("List(all=true) = %+v, err=%v", allList, err)
+	}
+}
+
+func TestBuildPromptContentReferencesNonImageAttachment(t *testing.T) {
+	dir := t.TempDir()
+	archivePath := filepath.Join(dir, "pon-debug.tar.gz")
+	// gzip magic: DSH decodes image bytes on admission, so forwarding this as
+	// an image fails the turn with session/attachment-invalid.
+	if err := os.WriteFile(archivePath, []byte{0x1f, 0x8b, 0x08, 0x00, 0x01, 0x02}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	parts, err := BuildPromptContent("分析这个日志", nil, []string{archivePath})
+	if err != nil {
+		t.Fatalf("BuildPromptContent: %v", err)
+	}
+	if len(parts) != 1 || parts[0].Type != "text" {
+		t.Fatalf("parts = %+v, want a single text part", parts)
+	}
+	if !strings.Contains(parts[0].Text, "[附件 pon-debug.tar.gz: "+archivePath+"]") {
+		t.Fatalf("text part = %q, want a file reference", parts[0].Text)
+	}
+	if !strings.Contains(parts[0].Text, "分析这个日志") {
+		t.Fatalf("text part lost the prompt: %q", parts[0].Text)
+	}
+}
+
+func TestBuildPromptContentKeepsImageAndFileReference(t *testing.T) {
+	dir := t.TempDir()
+	imgPath := filepath.Join(dir, "shot.png")
+	if err := os.WriteFile(imgPath, []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	archivePath := filepath.Join(dir, "debug.tar.gz")
+	if err := os.WriteFile(archivePath, []byte{0x1f, 0x8b, 0x08, 0x00}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	parts, err := BuildPromptContent("", nil, []string{imgPath, archivePath})
+	if err != nil {
+		t.Fatalf("BuildPromptContent: %v", err)
+	}
+	if len(parts) != 2 || parts[0].Type != "image" || parts[1].Type != "text" {
+		t.Fatalf("parts = %+v, want image then text", parts)
+	}
+	if !strings.Contains(parts[1].Text, "[附件 debug.tar.gz") {
+		t.Fatalf("text part = %q", parts[1].Text)
 	}
 }
