@@ -59,3 +59,91 @@ func TestLinkifyInlineCodeURLsLinkifiesRemoteURLsOutsideFences(t *testing.T) {
 		t.Fatalf("LinkifyInlineCodeURLs() = %q, want fenced code content preserved", got)
 	}
 }
+
+func TestNormalizeCardMarkdownDeindentsFencedBlocksInLists(t *testing.T) {
+	input := strings.Join([]string{
+		"1. 第一步说明。",
+		"2. 先在 U-Boot 顺手抓一份原厂信息保存：",
+		"   ```text",
+		"   printenv",
+		"     nested_indent",
+		"   mtd list",
+		"   ```",
+		"3. 在 U-Boot 设置临时 IP：",
+		"   ```text",
+		"   setenv ipaddr 192.168.1.249",
+		"   tftpboot 0x88000000 image.itb",
+		"   ```",
+		"4. 启动：",
+		"   ```text",
+		"   bootm 0x88000000#config-1",
+		"   ```",
+	}, "\n")
+
+	got := NormalizeCardMarkdown(input)
+	want := strings.Join([]string{
+		"1. 第一步说明。",
+		"2. 先在 U-Boot 顺手抓一份原厂信息保存：",
+		"",
+		"```text",
+		"printenv",
+		"  nested_indent",
+		"mtd list",
+		"```",
+		"",
+		"3. 在 U-Boot 设置临时 IP：",
+		"",
+		"```text",
+		"setenv ipaddr 192.168.1.249",
+		"tftpboot 0x88000000 image.itb",
+		"```",
+		"",
+		"4. 启动：",
+		"",
+		"```text",
+		"bootm 0x88000000#config-1",
+		"```",
+	}, "\n")
+	if got != want {
+		t.Fatalf("NormalizeCardMarkdown() mismatch:\ngot:\n%s\n\nwant:\n%s", got, want)
+	}
+}
+
+func TestNormalizeCardMarkdownPreservesTopLevelAndNestedOuterFences(t *testing.T) {
+	input := strings.Join([]string{
+		"````markdown",
+		"2. example:",
+		"   ```sh",
+		"   echo keep-me-inside-outer-fence",
+		"   ```",
+		"````",
+		"",
+		"- item with inline triple backticks: ```inline```",
+		"- item with tilde fence:",
+		"  ~~~yaml",
+		"  key:",
+		"    sub: 1",
+		"  ~~~",
+	}, "\n")
+
+	got := NormalizeCardMarkdown(input)
+	want := strings.Join([]string{
+		"````markdown",
+		"2. example:",
+		"   ```sh",
+		"   echo keep-me-inside-outer-fence",
+		"   ```",
+		"````",
+		"",
+		"- item with inline triple backticks: ```inline```",
+		"- item with tilde fence:",
+		"",
+		"~~~yaml",
+		"key:",
+		"  sub: 1",
+		"~~~",
+	}, "\n")
+	if got != want {
+		t.Fatalf("NormalizeCardMarkdown() mismatch:\ngot:\n%s\n\nwant:\n%s", got, want)
+	}
+}

@@ -452,3 +452,38 @@ func TestDriveLocalFileLinkRewriterResolveAndPermissionHelpers(t *testing.T) {
 		t.Fatal("expected missing token to fail")
 	}
 }
+
+func TestDriveLocalFileLinkRewriterHandlesFileURIAndLineRange(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "internal", "adapter", "feishu", "linkutil", "linkutil.go")
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		t.Fatalf("MkdirAll() error = %v", err)
+	}
+	if err := os.WriteFile(target, []byte("package linkutil\n"), 0o644); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+
+	api := &fakePreviewAPI{}
+	rewriter := NewDriveLocalFileLinkRewriter(api, LocalFileLinkConfig{ProcessCWD: root})
+	uri := "file://" + filepath.ToSlash(target) + "#L20-L152"
+	input := "查看 [linkutil.go](" + uri + ") 与 [范围](./internal/adapter/feishu/linkutil/linkutil.go:20-152)"
+	got, err := rewriter.RewriteText(context.Background(), LocalFileLinkRewriteRequest{
+		Text:         input,
+		WorkspaceCWD: root,
+		ChatID:       "oc_chat_1",
+		UserID:       "ou_user_1",
+	})
+	if err != nil {
+		t.Fatalf("RewriteText() error = %v", err)
+	}
+	if api.uploadCalls == 0 {
+		t.Fatalf("expected file:// URI target to upload to Drive, got uploadCalls=0; output=%q", got)
+	}
+	wantLabel := "[" + filepath.Join("internal", "adapter", "feishu", "linkutil", "linkutil.go") + ":20-152](https://drive.example/file-1)"
+	if !strings.Contains(got, wantLabel) {
+		t.Fatalf("RewriteText() = %q, want link %q", got, wantLabel)
+	}
+	if strings.Contains(got, "file:") {
+		t.Fatalf("RewriteText() still contains file: URI: %q", got)
+	}
+}

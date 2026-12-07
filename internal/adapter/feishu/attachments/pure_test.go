@@ -117,6 +117,14 @@ func TestAttachmentHelpers(t *testing.T) {
 	if got, ok := LocalLinkDisplayTarget(linked+":7", workspace); !ok || got != filepath.Join("docs", "guide.md")+":7" {
 		t.Fatalf("LocalLinkDisplayTarget(abs) = %q, %v, want workspace-relative absolute path", got, ok)
 	}
+	fileURI := "file://" + filepath.ToSlash(linked) + "#L20-L152"
+	if path, ok := NormalizeReferencedPath(fileURI, workspace); !ok || path != linked {
+		t.Fatalf("NormalizeReferencedPath(file URI) = %q, %v, want %q", path, ok, linked)
+	}
+	neutralizedFileURI := NeutralizeLocalMarkdownLinks("See [guide.md]("+fileURI+")", workspace)
+	if neutralizedFileURI != "See `"+filepath.Join("docs", "guide.md")+":20-152`" {
+		t.Fatalf("NeutralizeLocalMarkdownLinks(file URI) = %q", neutralizedFileURI)
+	}
 	if got := RecoverFilenameFromMalformedLabel(".mdguide"); got != "dguide.m" {
 		t.Fatalf("RecoverFilenameFromMalformedLabel() = %q, want dguide.m", got)
 	}

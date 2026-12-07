@@ -36,8 +36,7 @@ const (
 // downgraded to a normal link: Feishu cards only accept an uploaded img_key in
 // ![alt](...), and a Drive URL there fails the whole card patch.
 var localFileLinkRe = regexp.MustCompile(`!?\[[^\]]+\]\(([^)\n]+)\)`)
-var previewLineSuffixRe = regexp.MustCompile(`^(.*?)(:\d+(?::\d+)?)$`)
-var previewLineAnchorFragmentRe = regexp.MustCompile(`^#L\d+(?:C\d+)?$`)
+var previewLineSuffixRe = regexp.MustCompile(`^(.*?)(:\d+(?::\d+)?(?:-\d+(?::\d+)?)?)$`)
 
 type LocalFileLinkRewriteRequest struct {
 	Text         string
@@ -247,8 +246,13 @@ func previewDisplayPath(rawTarget, workspaceCWD string) string {
 	if strings.HasPrefix(target, "<") && strings.HasSuffix(target, ">") {
 		target = strings.TrimPrefix(strings.TrimSuffix(target, ">"), "<")
 	}
-	if idx := strings.IndexByte(target, '#'); idx >= 0 {
-		if !previewLineAnchorFragmentRe.MatchString(target[idx:]) {
+	if filePath, fragment, ok := pathdisplay.StripFileURI(target); ok {
+		target = filePath
+		if fragment != "" && pathdisplay.IsLineAnchorFragment("#"+fragment) {
+			target += "#" + fragment
+		}
+	} else if idx := strings.IndexByte(target, '#'); idx >= 0 {
+		if !pathdisplay.IsLineAnchorFragment(target[idx:]) {
 			target = target[:idx]
 		}
 	}
@@ -326,7 +330,9 @@ func (p *DriveLocalFileLinkRewriter) resolvePreviewPath(rawTarget string, req Lo
 	if strings.HasPrefix(target, "<") && strings.HasSuffix(target, ">") {
 		target = strings.TrimPrefix(strings.TrimSuffix(target, ">"), "<")
 	}
-	if idx := strings.IndexByte(target, '#'); idx >= 0 {
+	if filePath, _, ok := pathdisplay.StripFileURI(target); ok {
+		target = filePath
+	} else if idx := strings.IndexByte(target, '#'); idx >= 0 {
 		target = target[:idx]
 	}
 	if matched := previewLineSuffixRe.FindStringSubmatch(target); len(matched) == 3 {

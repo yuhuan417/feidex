@@ -17,7 +17,7 @@ const AttachmentsDirName = ".feidex-attachments"
 
 var (
 	MarkdownLinkFullRe = regexp.MustCompile(`\[([^\]]+)\]\(([^)\n]+)\)`)
-	LineSuffixRe       = regexp.MustCompile(`^(.*?)(?::\d+(?::\d+)?)?$`)
+	LineSuffixRe       = regexp.MustCompile(`^(.*?)(?::\d+(?::\d+)?(?:-\d+(?::\d+)?)?)?$`)
 )
 
 func SessionAttachmentDir(workspaceCwd, sessionKey, messageID string) string {
@@ -78,7 +78,9 @@ func NormalizeReferencedPath(raw, workspaceCwd string) (string, bool) {
 	if raw == "" {
 		return "", false
 	}
-	if idx := strings.IndexByte(raw, '#'); idx >= 0 {
+	if filePath, _, ok := pathdisplay.StripFileURI(raw); ok {
+		raw = filePath
+	} else if idx := strings.IndexByte(raw, '#'); idx >= 0 {
 		raw = raw[:idx]
 	}
 	raw = TrimLineReferenceSuffix(raw)
