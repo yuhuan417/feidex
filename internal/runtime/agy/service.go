@@ -826,17 +826,11 @@ func (s *Service) executePrompt(ctx context.Context, client *agyrpc.Client, sess
 		return
 	}
 
-	finalText := strings.TrimSpace(st.AssistantText.String())
-	assistantItemID := st.AssistantItemID
-	thoughtText := strings.TrimSpace(st.ThoughtText.String())
-	thoughtItemID := st.ThoughtItemID
+	assistantItemID, finalText := drainAssistantSegmentLocked(st)
+	thoughtItemID, thoughtText := drainThoughtSegmentLocked(st)
 	steerSubIDs := append([]string(nil), st.SteerSubIDs...)
 	st.ActiveTurnID = ""
 	st.InFlightPromptSeq = 0
-	st.AssistantItemID = ""
-	st.AssistantText.Reset()
-	st.ThoughtItemID = ""
-	st.ThoughtText.Reset()
 	st.SteerSubIDs = nil
 	st.PendingAsk = nil
 	used := st.UsageUsed
@@ -856,21 +850,8 @@ func (s *Service) executePrompt(ctx context.Context, client *agyrpc.Client, sess
 		})
 	}
 
-	if s.deps.TurnStream != nil {
-		if thoughtItemID != "" && thoughtText != "" {
-			s.deps.TurnStream.CompleteTurnItem(s.baseCtx(), sessionID, turnID, turnitem.NewProtocolItemWithID(thoughtItemID, map[string]any{
-				"type":    "reasoning",
-				"summary": []string{thoughtText},
-			}))
-		}
-		if assistantItemID != "" && finalText != "" {
-			s.deps.TurnStream.CompleteTurnItem(s.baseCtx(), sessionID, turnID, turnitem.NewProtocolItemWithID(assistantItemID, map[string]any{
-				"type":  "agentMessage",
-				"phase": "final_answer",
-				"text":  finalText,
-			}))
-		}
-	}
+	s.emitCompletedSegment(sessionID, turnID, thoughtItemID, "reasoning", "", thoughtText)
+	s.emitCompletedSegment(sessionID, turnID, assistantItemID, "agentMessage", "final_answer", finalText)
 
 	status := "completed"
 	if err != nil {
@@ -1036,6 +1017,7 @@ func (s *Service) handleSessionUpdate(params agyrpc.SessionUpdateParams) {
 			s.mu.Unlock()
 			return
 		}
+		prevMsgID, prevMsgText := drainAssistantSegmentLocked(st)
 		started := false
 		if st.ThoughtItemID == "" {
 			st.ThoughtItemID = fmt.Sprintf("agy-thought-%d", s.seqCounter.Add(1))
@@ -1045,6 +1027,7 @@ func (s *Service) handleSessionUpdate(params agyrpc.SessionUpdateParams) {
 		itemID := st.ThoughtItemID
 		text := st.ThoughtText.String()
 		s.mu.Unlock()
+		s.emitCompletedSegment(sessionID, turnID, prevMsgID, "agentMessage", "commentary", prevMsgText)
 		if s.deps.TurnStream != nil && started {
 			s.deps.TurnStream.NoteTurnItemStarted(sessionID, turnID, turnitem.NewProtocolItemWithID(itemID, map[string]any{
 				"type":    "reasoning",
@@ -1059,6 +1042,7 @@ func (s *Service) handleSessionUpdate(params agyrpc.SessionUpdateParams) {
 			s.mu.Unlock()
 			return
 		}
+		prevThoughtID, prevThoughtText := drainThoughtSegmentLocked(st)
 		started := false
 		if st.AssistantItemID == "" {
 			st.AssistantItemID = fmt.Sprintf("agy-msg-%d", s.seqCounter.Add(1))
@@ -1068,6 +1052,7 @@ func (s *Service) handleSessionUpdate(params agyrpc.SessionUpdateParams) {
 		itemID := st.AssistantItemID
 		text := st.AssistantText.String()
 		s.mu.Unlock()
+		s.emitCompletedSegment(sessionID, turnID, prevThoughtID, "reasoning", "", prevThoughtText)
 		if s.deps.TurnStream != nil && started {
 			s.deps.TurnStream.NoteTurnItemStarted(sessionID, turnID, turnitem.NewProtocolItemWithID(itemID, map[string]any{
 				"type":  "agentMessage",
@@ -1077,7 +1062,17 @@ func (s *Service) handleSessionUpdate(params agyrpc.SessionUpdateParams) {
 		}
 		return
 
+	case "plan":
+		prevThoughtID, prevThoughtText := drainThoughtSegmentLocked(st)
+		prevMsgID, prevMsgText := drainAssistantSegmentLocked(st)
+		s.mu.Unlock()
+		s.emitCompletedSegment(sessionID, turnID, prevThoughtID, "reasoning", "", prevThoughtText)
+		s.emitCompletedSegment(sessionID, turnID, prevMsgID, "agentMessage", "commentary", prevMsgText)
+		return
+
 	case "tool_call", "tool_call_update":
+		prevThoughtID, prevThoughtText := drainThoughtSegmentLocked(st)
+		prevMsgID, prevMsgText := drainAssistantSegmentLocked(st)
 		// Handle interactive ask_question tool pause.
 		if strings.EqualFold(strings.TrimSpace(upd.Name), "ask_question") && strings.EqualFold(strings.TrimSpace(upd.Status), "pending") {
 			if parsed, ok := agyrpc.ParseAskQuestionInput(upd.Args, upd.RawInput); ok {
@@ -1097,6 +1092,8 @@ func (s *Service) handleSessionUpdate(params agyrpc.SessionUpdateParams) {
 					st.PendingAsk = ask
 					s.pendingAsks[reqID] = ask
 					s.mu.Unlock()
+					s.emitCompletedSegment(sessionID, turnID, prevThoughtID, "reasoning", "", prevThoughtText)
+					s.emitCompletedSegment(sessionID, turnID, prevMsgID, "agentMessage", "commentary", prevMsgText)
 					if s.deps.Interactive.DeliverUserQuestion != nil {
 						s.deps.Interactive.DeliverUserQuestion(s.baseCtx(), sessionKey, sessionID, turnID, reqID, parsed)
 					}
@@ -1104,6 +1101,8 @@ func (s *Service) handleSessionUpdate(params agyrpc.SessionUpdateParams) {
 				}
 			}
 			s.mu.Unlock()
+			s.emitCompletedSegment(sessionID, turnID, prevThoughtID, "reasoning", "", prevThoughtText)
+			s.emitCompletedSegment(sessionID, turnID, prevMsgID, "agentMessage", "commentary", prevMsgText)
 			return
 		}
 
@@ -1127,6 +1126,8 @@ func (s *Service) handleSessionUpdate(params agyrpc.SessionUpdateParams) {
 		}
 		s.mu.Unlock()
 
+		s.emitCompletedSegment(sessionID, turnID, prevThoughtID, "reasoning", "", prevThoughtText)
+		s.emitCompletedSegment(sessionID, turnID, prevMsgID, "agentMessage", "commentary", prevMsgText)
 		if s.deps.TurnStream != nil {
 			if !alreadyStarted {
 				s.deps.TurnStream.NoteTurnItemStarted(sessionID, turnID, item)
@@ -1139,6 +1140,53 @@ func (s *Service) handleSessionUpdate(params agyrpc.SessionUpdateParams) {
 	}
 
 	s.mu.Unlock()
+}
+
+func drainAssistantSegmentLocked(st *sessionState) (itemID, text string) {
+	if st == nil {
+		return "", ""
+	}
+	text = strings.TrimSpace(st.AssistantText.String())
+	itemID = st.AssistantItemID
+	st.AssistantItemID = ""
+	st.AssistantText.Reset()
+	if text == "" {
+		return "", ""
+	}
+	return itemID, text
+}
+
+func drainThoughtSegmentLocked(st *sessionState) (itemID, text string) {
+	if st == nil {
+		return "", ""
+	}
+	text = strings.TrimSpace(st.ThoughtText.String())
+	itemID = st.ThoughtItemID
+	st.ThoughtItemID = ""
+	st.ThoughtText.Reset()
+	if text == "" {
+		return "", ""
+	}
+	return itemID, text
+}
+
+func (s *Service) emitCompletedSegment(sessionID, turnID, itemID, kind, phase, text string) {
+	if s == nil || s.deps.TurnStream == nil || itemID == "" || strings.TrimSpace(text) == "" {
+		return
+	}
+	switch kind {
+	case "reasoning":
+		s.deps.TurnStream.CompleteTurnItem(s.baseCtx(), sessionID, turnID, turnitem.NewProtocolItemWithID(itemID, map[string]any{
+			"type":    "reasoning",
+			"summary": []string{text},
+		}))
+	case "agentMessage":
+		s.deps.TurnStream.CompleteTurnItem(s.baseCtx(), sessionID, turnID, turnitem.NewProtocolItemWithID(itemID, map[string]any{
+			"type":  "agentMessage",
+			"phase": phase,
+			"text":  text,
+		}))
+	}
 }
 
 func (s *Service) handlePermissionRequest(ctx context.Context, req agyrpc.PermissionRequestParams) (agyrpc.PermissionResponse, error) {

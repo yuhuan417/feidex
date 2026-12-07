@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -300,5 +301,137 @@ func TestMergeAndMapAGYToolCallUpdatePreservesInputAndKind(t *testing.T) {
 	}
 	if item.Raw["output"] != "package agy" {
 		t.Fatalf("output = %v, want package agy", item.Raw["output"])
+	}
+}
+
+func TestHandleSessionUpdateFlushesCommentaryAtEventBoundaries(t *testing.T) {
+	stream := &fakeTurnStream{}
+	var askDelivered []string
+	svc := NewService(Deps{
+		Context:    func() context.Context { return context.Background() },
+		TurnStream: stream,
+		Interactive: InteractiveDeps{
+			DeliverUserQuestion: func(_ context.Context, _, _, _, reqID string, _ agyrpc.AskQuestionInput) {
+				askDelivered = append(askDelivered, reqID)
+			},
+		},
+	})
+
+	const (
+		sessionKey = "chat-seg"
+		sessionID  = "agy-sess-seg"
+		turnID     = "turn-seg"
+	)
+	svc.sessionsByKey[sessionKey] = &sessionState{
+		SessionKey:   sessionKey,
+		SessionID:    sessionID,
+		ActiveTurnID: turnID,
+		ToolStarted:  make(map[string]bool),
+		ToolCalls:    make(map[string]agyrpc.SessionUpdate),
+	}
+	svc.sessionKeyByID[sessionID] = sessionKey
+
+	sendText := func(kind, text string) {
+		raw, _ := json.Marshal(map[string]any{"type": "text", "text": text})
+		svc.handleSessionUpdate(agyrpc.SessionUpdateParams{
+			SessionID: sessionID,
+			Update: agyrpc.SessionUpdate{
+				SessionUpdate: kind,
+				Content:       raw,
+			},
+		})
+	}
+
+	// Step 1: assistant progress message followed by a tool call -> flushed as commentary before tool.
+	sendText("agent_message_chunk", "已开始执行部署。")
+	svc.handleSessionUpdate(agyrpc.SessionUpdateParams{
+		SessionID: sessionID,
+		Update: agyrpc.SessionUpdate{
+			SessionUpdate: "tool_call",
+			ToolCallID:    "tc-1",
+			Name:          "run_command",
+			Kind:          "execute",
+			Status:        "in_progress",
+			Title:         "deploy.sh",
+		},
+	})
+
+	// Step 2: assistant progress message followed by next thinking phase -> flushed as commentary.
+	sendText("agent_message_chunk", "前 4 台已完成。")
+	sendText("agent_thought_chunk", "checking 5th host")
+
+	// Step 3: assistant final message followed by usage_update -> MUST remain buffered for final_answer.
+	sendText("agent_message_chunk", "全部 5 台已完成。")
+	svc.handleSessionUpdate(agyrpc.SessionUpdateParams{
+		SessionID: sessionID,
+		Update: agyrpc.SessionUpdate{
+			SessionUpdate: "usage_update",
+			Used:          1200,
+			Size:          200000,
+		},
+	})
+
+	stream.mu.Lock()
+	completed := append([]turnitem.ProtocolItem(nil), stream.completed...)
+	stream.mu.Unlock()
+
+	var commentary []string
+	var reasoning []string
+	for _, it := range completed {
+		switch it.Raw["type"] {
+		case "agentMessage":
+			if it.Raw["phase"] != "commentary" {
+				t.Fatalf("unexpected phase before turn end: %+v", it.Raw)
+			}
+			commentary = append(commentary, it.Raw["text"].(string))
+		case "reasoning":
+			switch sum := it.Raw["summary"].(type) {
+			case []string:
+				if len(sum) > 0 {
+					reasoning = append(reasoning, sum[0])
+				}
+			case []any:
+				if len(sum) > 0 {
+					if s, ok := sum[0].(string); ok {
+						reasoning = append(reasoning, s)
+					}
+				}
+			}
+		}
+	}
+	if len(commentary) != 2 || commentary[0] != "已开始执行部署。" || commentary[1] != "前 4 台已完成。" {
+		t.Fatalf("commentary flushed = %#v, want 2 separate segments", commentary)
+	}
+	if len(reasoning) != 1 || reasoning[0] != "checking 5th host" {
+		t.Fatalf("reasoning flushed = %#v, want [checking 5th host]", reasoning)
+	}
+
+	// Verify final message is still buffered (not flushed by usage_update) and isolated from earlier segments.
+	svc.mu.Lock()
+	remaining := strings.TrimSpace(svc.sessionsByKey[sessionKey].AssistantText.String())
+	svc.mu.Unlock()
+	if remaining != "全部 5 台已完成。" {
+		t.Fatalf("remaining final buffer = %q, want %q", remaining, "全部 5 台已完成。")
+	}
+
+	// Also verify ask_question boundary flushes preceding commentary before delivering question card.
+	svc.handleSessionUpdate(agyrpc.SessionUpdateParams{
+		SessionID: sessionID,
+		Update: agyrpc.SessionUpdate{
+			SessionUpdate: "tool_call",
+			ToolCallID:    "tc-ask",
+			Name:          "ask_question",
+			Status:        "pending",
+			Args:          json.RawMessage(`{"questions":[{"question":"Continue?","options":["Yes","No"]}]}`),
+		},
+	})
+	if len(askDelivered) != 1 {
+		t.Fatalf("askDelivered = %v, want 1", askDelivered)
+	}
+	stream.mu.Lock()
+	last := stream.completed[len(stream.completed)-1]
+	stream.mu.Unlock()
+	if last.Raw["type"] != "agentMessage" || last.Raw["phase"] != "commentary" || last.Raw["text"] != "全部 5 台已完成。" {
+		t.Fatalf("expected commentary flushed before ask_question, got %+v", last.Raw)
 	}
 }
