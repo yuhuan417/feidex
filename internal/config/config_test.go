@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestFeishuDomainNormalizationAndBaseURL(t *testing.T) {
@@ -894,5 +895,70 @@ claude_permission_mode = ""
 	}
 	if len(cfg.Workspaces) != 1 || cfg.Workspaces[0].ClaudePermissionMode != "" {
 		t.Fatalf("workspace mode = %+v, want an empty (inheriting) value", cfg.Workspaces)
+	}
+}
+
+func TestDSHAutoStartDefaults(t *testing.T) {
+	cfg := Default()
+	if !cfg.DSH.AutoStartEnabled() {
+		t.Fatal("DSH auto-start should default to enabled")
+	}
+	if cfg.DSH.StartTimeoutSeconds != 60 {
+		t.Fatalf("start_timeout_seconds = %d, want 60", cfg.DSH.StartTimeoutSeconds)
+	}
+	if cfg.DSH.StartTimeout() != time.Minute {
+		t.Fatalf("StartTimeout() = %s, want 1m", cfg.DSH.StartTimeout())
+	}
+
+	disabled := false
+	cfg.DSH.AutoStart = &disabled
+	if cfg.DSH.AutoStartEnabled() {
+		t.Fatal("explicit auto_start = false should disable")
+	}
+}
+
+func TestNormalizeDSHAutoStartSettings(t *testing.T) {
+	cfg := Default()
+	disabled := false
+	cfg.DSH.AutoStart = &disabled
+	cfg.DSH.StartCommand = "  /opt/dsh  "
+	cfg.DSH.StartArgs = []string{" web ", "", "--no-open", "web"}
+	cfg.DSH.StartTimeoutSeconds = 0
+	cfg.DSH.StartLog = "  ~/dsh/web.log  "
+	if err := cfg.Normalize(t.TempDir()); err != nil {
+		t.Fatalf("Normalize: %v", err)
+	}
+	if cfg.DSH.AutoStartEnabled() {
+		t.Fatal("auto_start = false should stay disabled")
+	}
+	if cfg.DSH.StartCommand != "/opt/dsh" {
+		t.Fatalf("start_command = %q", cfg.DSH.StartCommand)
+	}
+	if got := strings.Join(cfg.DSH.StartArgs, "|"); got != "web|--no-open|web" {
+		t.Fatalf("start_args = %q, want order and duplicates preserved", got)
+	}
+	if cfg.DSH.StartTimeoutSeconds != 60 {
+		t.Fatalf("start_timeout_seconds = %d, want 60", cfg.DSH.StartTimeoutSeconds)
+	}
+	if cfg.DSH.StartLog != "~/dsh/web.log" {
+		t.Fatalf("start_log = %q", cfg.DSH.StartLog)
+	}
+}
+
+func TestNormalizeDSHRejectsStartArgsWithoutCommand(t *testing.T) {
+	cfg := Default()
+	cfg.DSH.StartArgs = []string{"web"}
+	err := cfg.Normalize(t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "dsh.start_args") {
+		t.Fatalf("err = %v, want dsh.start_args validation", err)
+	}
+}
+
+func TestNormalizeDSHRejectsNegativeStartTimeout(t *testing.T) {
+	cfg := Default()
+	cfg.DSH.StartTimeoutSeconds = -1
+	err := cfg.Normalize(t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "start_timeout_seconds") {
+		t.Fatalf("err = %v, want start_timeout_seconds validation", err)
 	}
 }

@@ -110,7 +110,7 @@ func TestDSHServiceTurnLifecycleAndWebSync(t *testing.T) {
 	adoptedCh := make(chan string, 4)
 
 	svc := NewService(Deps{
-		Cfg:        config.DSHConfig{SocketPath: sock},
+		Cfg:        config.DSHConfig{SocketPath: sock, AutoStart: autoStartFlag(false)},
 		TurnStream: stream,
 		Lifecycle: LifecycleDeps{
 			AdoptExternalTurn: func(_, _, _, sourceKind, preview string) *domainsubmission.Submission {

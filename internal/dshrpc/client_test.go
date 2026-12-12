@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"path/filepath"
 	"testing"
@@ -129,4 +130,39 @@ func TestClientRPCNotificationsAndEOF(t *testing.T) {
 func itoa(v int64) string {
 	b, _ := json.Marshal(v)
 	return string(b)
+}
+
+func TestIsBridgeUnavailable(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	missing := filepath.Join(t.TempDir(), "missing.sock")
+	_, err := Dial(ctx, ClientOptions{SocketPath: missing})
+	if err == nil {
+		t.Fatal("expected dial to a missing socket to fail")
+	}
+	if !IsBridgeUnavailable(err) {
+		t.Fatalf("missing socket error = %v, want unavailable", err)
+	}
+
+	refused := filepath.Join(t.TempDir(), "refused.sock")
+	ln, err := net.Listen("unix", refused)
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	_ = ln.Close()
+	_, err = Dial(ctx, ClientOptions{SocketPath: refused})
+	if err == nil {
+		t.Fatal("expected dial to a closed listener to fail")
+	}
+	if !IsBridgeUnavailable(err) {
+		t.Fatalf("refused socket error = %v, want unavailable", err)
+	}
+
+	if IsBridgeUnavailable(nil) {
+		t.Fatal("nil error must not be unavailable")
+	}
+	if IsBridgeUnavailable(errors.New("dsh bridge client closed")) {
+		t.Fatal("unrelated error must not be unavailable")
+	}
 }

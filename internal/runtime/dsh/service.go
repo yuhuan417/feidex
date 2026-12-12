@@ -106,6 +106,7 @@ type Service struct {
 	mu             sync.Mutex
 	cfg            config.DSHConfig
 	client         *dshrpc.Client
+	starter        *backendStarter
 	status         appruntime.DSHBridgeStatus
 	sessionsByKey  map[string]*sessionState
 	sessionKeyByID map[string]string
@@ -116,8 +117,9 @@ type Service struct {
 func NewService(deps Deps) *Service {
 	socketPath := dshrpc.ResolveSocketPath(deps.Cfg.SocketPath)
 	return &Service{
-		deps: deps,
-		cfg:  deps.Cfg,
+		deps:    deps,
+		cfg:     deps.Cfg,
+		starter: starterFor(socketPath),
 		status: appruntime.DSHBridgeStatus{
 			SocketPath: socketPath,
 		},
@@ -144,16 +146,29 @@ func (s *Service) runAsync(fn func()) {
 }
 
 func (s *Service) UpdateConfig(cfg config.DSHConfig) {
+	socketPath := dshrpc.ResolveSocketPath(cfg.SocketPath)
+	starter := starterFor(socketPath)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cfg = cfg
-	s.status.SocketPath = dshrpc.ResolveSocketPath(cfg.SocketPath)
+	s.starter = starter
+	s.status.SocketPath = socketPath
 }
 
 func (s *Service) Status() appruntime.DSHBridgeStatus {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.status
+	status := s.status
+	cfg := s.cfg
+	starter := s.starter
+	s.mu.Unlock()
+	if strings.TrimSpace(status.SocketPath) == "" {
+		status.SocketPath = dshrpc.ResolveSocketPath(cfg.SocketPath)
+	}
+	status.AutoStart = appruntime.DSHStartStatus{Enabled: cfg.AutoStartEnabled()}
+	if starter != nil {
+		status.AutoStart = starter.status(cfg)
+	}
+	return status
 }
 
 func (s *Service) ensureClient(ctx context.Context) (*dshrpc.Client, error) {
@@ -168,34 +183,35 @@ func (s *Service) ensureClient(ctx context.Context) (*dshrpc.Client, error) {
 		return c, nil
 	}
 	socketPath := dshrpc.ResolveSocketPath(s.cfg.SocketPath)
+	cfg := s.cfg
+	starter := s.starter
 	s.mu.Unlock()
-
-	dialCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-
-	client, err := dshrpc.Dial(dialCtx, dshrpc.ClientOptions{
-		SocketPath:         socketPath,
-		OnNotification:     s.handleNotification,
-		OnTransportFailure: s.handleTransportFailure,
-	})
-	if err != nil {
-		s.mu.Lock()
-		s.status.Connected = false
-		s.status.SocketPath = socketPath
-		s.status.LastError = err.Error()
-		s.mu.Unlock()
-		return nil, fmt.Errorf("无法连接 DSH Web Bridge (%s): %w（请确认已执行 `dsh plugin --profile web add` 并启动 `npx @deepseek-ai/dsh@latest web`）", socketPath, err)
+	if ctx == nil {
+		ctx = context.Background()
 	}
 
-	initRes, err := client.Initialize(dialCtx)
+	client, err := s.dial(ctx, socketPath)
+	if err != nil {
+		var startErr error
+		if starter != nil && dshrpc.IsBridgeUnavailable(err) {
+			startErr = starter.ensureStarted(ctx, cfg)
+			if startErr == nil {
+				client, err = s.dial(ctx, socketPath)
+			}
+		}
+		if err != nil {
+			s.markDisconnected(socketPath, err)
+			return nil, newBridgeUnavailableError(connectionFailureError(socketPath, err, startErr))
+		}
+	}
+
+	initCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	initRes, err := client.Initialize(initCtx)
 	if err != nil {
 		_ = client.Close()
-		s.mu.Lock()
-		s.status.Connected = false
-		s.status.SocketPath = socketPath
-		s.status.LastError = err.Error()
-		s.mu.Unlock()
-		return nil, fmt.Errorf("DSH Web Bridge 初始化失败: %w", err)
+		s.markDisconnected(socketPath, err)
+		return nil, newBridgeUnavailableError(fmt.Errorf("DSH Web Bridge 初始化失败: %w", err))
 	}
 
 	s.mu.Lock()
@@ -235,14 +251,73 @@ func (s *Service) ensureClient(ctx context.Context) (*dshrpc.Client, error) {
 	}
 	s.mu.Unlock()
 
-	for _, item := range resubList {
-		after := item.lastSeq
-		_, _ = client.SessionSubscribe(dialCtx, dshrpc.SessionSubscribeParams{
-			SessionID: item.id,
-			AfterSeq:  &after,
-		})
+	if len(resubList) > 0 {
+		resubCtx, resubCancel := context.WithTimeout(ctx, 10*time.Second)
+		defer resubCancel()
+		for _, item := range resubList {
+			after := item.lastSeq
+			_, _ = client.SessionSubscribe(resubCtx, dshrpc.SessionSubscribeParams{
+				SessionID: item.id,
+				AfterSeq:  &after,
+			})
+		}
 	}
 	return client, nil
+}
+
+func (s *Service) dial(ctx context.Context, socketPath string) (*dshrpc.Client, error) {
+	dialCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return dshrpc.Dial(dialCtx, dshrpc.ClientOptions{
+		SocketPath:         socketPath,
+		OnNotification:     s.handleNotification,
+		OnTransportFailure: s.handleTransportFailure,
+	})
+}
+
+func (s *Service) markDisconnected(socketPath string, err error) {
+	s.mu.Lock()
+	s.status.Connected = false
+	s.status.SocketPath = socketPath
+	if err != nil {
+		s.status.LastError = err.Error()
+	}
+	s.mu.Unlock()
+}
+
+// bridgeUnavailableError keeps the transport detail while marking the failure
+// as a backend availability problem: callers must retry the same durable
+// session instead of replacing it with a fresh one.
+type bridgeUnavailableError struct {
+	err error
+}
+
+func newBridgeUnavailableError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &bridgeUnavailableError{err: err}
+}
+
+func (e *bridgeUnavailableError) Error() string { return e.err.Error() }
+
+func (e *bridgeUnavailableError) Unwrap() error { return e.err }
+
+func (e *bridgeUnavailableError) Is(target error) bool {
+	return target == domainbackend.ErrBackendUnavailable
+}
+
+func connectionFailureError(socketPath string, dialErr, startErr error) error {
+	switch {
+	case startErr == nil:
+		return fmt.Errorf("无法连接 DSH Web Bridge (%s): %w", socketPath, dialErr)
+	case errors.Is(startErr, ErrAutoStartDisabled):
+		return fmt.Errorf("无法连接 DSH Web Bridge (%s): %w（DSH 后端未运行，且自动启动已禁用；请手动运行 `npx @deepseek-ai/dsh@latest web`，或在 config.toml 设置 `[dsh] auto_start = true`）", socketPath, dialErr)
+	case errors.Is(startErr, ErrBackendStarting), errors.Is(startErr, context.DeadlineExceeded), errors.Is(startErr, context.Canceled):
+		return fmt.Errorf("无法连接 DSH Web Bridge (%s): %w；%v", socketPath, dialErr, startErr)
+	default:
+		return fmt.Errorf("无法连接 DSH Web Bridge (%s): %w；自动启动失败：%v", socketPath, dialErr, startErr)
+	}
 }
 
 func (s *Service) Probe(ctx context.Context) (appruntime.DSHBridgeStatus, error) {
@@ -1379,16 +1454,22 @@ func buildDSHToolItem(tc dshadapter.DecodedToolCall, result *dshadapter.DecodedT
 		if cmd == "" {
 			cmd = strings.TrimSpace(tc.Arguments)
 		}
+		raw := map[string]any{
+			"id":                itemID,
+			"type":              "command_execution",
+			"command":           cmd,
+			"status":            status,
+			"aggregated_output": outputText,
+		}
+		// DSH shell tools require a human description of what the command
+		// does. Carry it so quiet mode can show behavior instead of nothing.
+		if description := dshToolArgString(parsedArgs, "description", "Description"); description != "" {
+			raw["description"] = description
+		}
 		return turnitem.ProtocolItem{
 			ID:   itemID,
 			Type: "command_execution",
-			Raw: map[string]any{
-				"id":                itemID,
-				"type":              "command_execution",
-				"command":           cmd,
-				"status":            status,
-				"aggregated_output": outputText,
-			},
+			Raw:  raw,
 		}
 	default:
 		raw := map[string]any{
@@ -1408,6 +1489,20 @@ func buildDSHToolItem(tc dshadapter.DecodedToolCall, result *dshadapter.DecodedT
 			Raw:  raw,
 		}
 	}
+}
+
+func dshToolArgString(args map[string]any, keys ...string) string {
+	if len(args) == 0 {
+		return ""
+	}
+	for _, key := range keys {
+		if value, ok := args[key].(string); ok {
+			if text := strings.TrimSpace(value); text != "" {
+				return text
+			}
+		}
+	}
+	return ""
 }
 
 var _ appruntime.DSHCore = (*Service)(nil)

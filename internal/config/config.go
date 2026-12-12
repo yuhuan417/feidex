@@ -96,6 +96,37 @@ type DSHConfig struct {
 	ModelOptions    []string `toml:"model_options"`
 	PermissionMode  string   `toml:"permission_mode"`
 	AgentPreset     string   `toml:"agent_preset"`
+
+	// AutoStart makes Feidex start `dsh web` when the bridge socket is missing
+	// or refuses connections. Nil means enabled.
+	AutoStart *bool `toml:"auto_start"`
+	// StartCommand overrides the auto-start command. When empty, Feidex uses
+	// `dsh` from PATH and falls back to `npx -y @deepseek-ai/dsh@latest`.
+	StartCommand string `toml:"start_command"`
+	// StartArgs overrides the auto-start arguments. Requires StartCommand.
+	StartArgs []string `toml:"start_args"`
+	// StartTimeoutSeconds bounds how long Feidex waits for the bridge socket
+	// after launching. Zero or negative means the default (60 seconds).
+	StartTimeoutSeconds int `toml:"start_timeout_seconds"`
+	// StartLog is the auto-start log file. Empty means a per-user cache path.
+	StartLog string `toml:"start_log"`
+}
+
+// AutoStartEnabled reports whether Feidex may launch `dsh web` on demand.
+func (c DSHConfig) AutoStartEnabled() bool {
+	if c.AutoStart == nil {
+		return true
+	}
+	return *c.AutoStart
+}
+
+// StartTimeout returns the bounded wait for a started backend to expose its bridge socket.
+func (c DSHConfig) StartTimeout() time.Duration {
+	seconds := c.StartTimeoutSeconds
+	if seconds <= 0 {
+		seconds = 60
+	}
+	return time.Duration(seconds) * time.Second
 }
 
 type AGYConfig struct {
@@ -174,7 +205,9 @@ func Default() *Config {
 			PermissionPromptToolStdio:  true,
 		},
 		DSH: DSHConfig{
-			PermissionMode: "danger-full-access",
+			PermissionMode:      "danger-full-access",
+			AutoStart:           boolPtr(true),
+			StartTimeoutSeconds: 60,
 		},
 		AGY: AGYConfig{
 			Command:                    "agy",
@@ -273,6 +306,18 @@ func (c *Config) Normalize(baseDir string) error {
 		c.DSH.PermissionMode = "danger-full-access"
 	}
 	c.DSH.AgentPreset = strings.TrimSpace(c.DSH.AgentPreset)
+	c.DSH.StartCommand = strings.TrimSpace(c.DSH.StartCommand)
+	c.DSH.StartArgs = trimStringList(c.DSH.StartArgs)
+	if c.DSH.StartCommand == "" && len(c.DSH.StartArgs) > 0 {
+		return errors.New("dsh.start_args requires dsh.start_command")
+	}
+	if c.DSH.StartTimeoutSeconds < 0 {
+		return errors.New("dsh.start_timeout_seconds must not be negative")
+	}
+	if c.DSH.StartTimeoutSeconds == 0 {
+		c.DSH.StartTimeoutSeconds = 60
+	}
+	c.DSH.StartLog = strings.TrimSpace(c.DSH.StartLog)
 	c.AGY.Command = strings.TrimSpace(c.AGY.Command)
 	if c.AGY.Command == "" {
 		c.AGY.Command = "agy"
@@ -515,6 +560,20 @@ func normalizeStringList(values []string) []string {
 			continue
 		}
 		seen[value] = struct{}{}
+		out = append(out, value)
+	}
+	return out
+}
+
+// trimStringList trims each entry while preserving order and duplicates, which
+// matters for command-line arguments that are repeated intentionally.
+func trimStringList(values []string) []string {
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
 		out = append(out, value)
 	}
 	return out

@@ -866,6 +866,10 @@ func newTestApp(t *testing.T) (*Frontend, *fakeFeishuClient, *fakeCodexClient) {
 
 	cfg := config.Default()
 	cfg.Feishu.Backend = domainbackend.BackendCodex
+	// Tests must never spawn a real `dsh web`; auto-start is covered by
+	// dedicated runtime tests with injected process hooks.
+	autoStart := false
+	cfg.DSH.AutoStart = &autoStart
 	cfg.Workspaces[0].Cwd = t.TempDir()
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	if err := config.Save(cfgPath, cfg); err != nil {

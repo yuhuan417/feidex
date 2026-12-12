@@ -80,12 +80,26 @@ permission_prompt_tool_stdio = true
 # system_prompt = "..."
 
 # ── DeepSeek Harness (DSH Web bridge) backend settings ──
-# Install the bridge plugin into DSH's web profile and start `npx @deepseek-ai/dsh@latest web`:
+# Install the bridge plugin into DSH's web profile:
 #   npx @deepseek-ai/dsh@latest plugin --profile web add /path/to/feidex/plugins/dsh-feidex-bridge
+# Feidex starts `dsh web` on demand when the bridge is unreachable (auto_start, on by default).
 [dsh]
 # Unix domain socket exposed by the dsh-feidex-bridge plugin.
 # Defaults to ~/.dsh/feidex-bridge.sock (or $DSH_FEIDEX_BRIDGE_SOCKET).
 # socket_path = "~/.dsh/feidex-bridge.sock"
+# Auto-start `dsh web` when the socket is missing or refuses connections.
+# Default true; set false to only connect and never launch a backend.
+# auto_start = true
+# Custom launch command/arguments. When start_command is empty Feidex prefers
+# `dsh web --no-open` from PATH and falls back to
+# `npx -y @deepseek-ai/dsh@latest web --no-open`. For production, pin a DSH
+# version (in start_args) instead of using @latest.
+# start_command = "npx"
+# start_args = ["-y", "@deepseek-ai/dsh@1.2.3", "web", "--no-open"]
+# Seconds to wait for the bridge socket after launching (default 60).
+# start_timeout_seconds = 60
+# Auto-start log file (default: ~/.cache/feidex/dsh-web.log).
+# start_log = "~/.cache/feidex/dsh-web.log"
 # Default model in "provider::model" format (or leave empty to follow DSH default).
 # model = "llm-pi-ai::opencode-go/deepseek-v4-pro"
 # reasoning_effort = "medium"

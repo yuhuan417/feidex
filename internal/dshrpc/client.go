@@ -7,9 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 )
 
 const (
@@ -76,6 +79,28 @@ type ClientOptions struct {
 	SocketPath         string
 	OnNotification     NotificationHandler
 	OnTransportFailure TransportFailureHandler
+}
+
+// IsBridgeUnavailable reports whether err means no DSH bridge server is
+// listening on the socket (missing socket file or refused connection), as
+// opposed to a permission or protocol problem.
+func IsBridgeUnavailable(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ECONNREFUSED) {
+		return true
+	}
+	// Windows reports WSAECONNREFUSED (10061), which syscall.ECONNREFUSED does
+	// not compare equal to.
+	var errno syscall.Errno
+	if errors.As(err, &errno) && uintptr(errno) == 10061 {
+		return true
+	}
+	message := strings.ToLower(err.Error())
+	return strings.Contains(message, "connection refused") ||
+		strings.Contains(message, "no such file") ||
+		strings.Contains(message, "cannot find the file")
 }
 
 // Dial connects to the DSH Web bridge Unix domain socket.

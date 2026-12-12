@@ -25,14 +25,24 @@ DSH Web Agent runtime & persistent session store (shared with browser Web UI)
 
 ### 关键设计决策
 
-1. **安装与运行**：用户可通过 GitHub Release 产物（推荐：`npx @deepseek-ai/dsh@latest plugin --profile web add https://github.com/yuhuan417/feidex/releases/latest/download/dsh-feidex-bridge.tgz`）、GitHub 仓库子目录（`npx @deepseek-ai/dsh@latest plugin --profile web add 'github:yuhuan417/feidex#path:plugins/dsh-feidex-bridge'`）或本地源码路径（`/abs/path/to/feidex/plugins/dsh-feidex-bridge`）将零依赖纯 ESM 插件装入 `web` profile，然后继续按原方式运行 `npx @deepseek-ai/dsh@latest web`。插件自动监听 `~/.dsh/feidex-bridge.sock`（权限 `0600`，可通过 `DSH_FEIDEX_BRIDGE_SOCKET` 或 `[dsh].socket_path` 覆盖）。
-2. **共享对话与双向同步**：
+1. **安装与运行**：用户可通过 GitHub Release 产物（推荐：`npx @deepseek-ai/dsh@latest plugin --profile web add https://github.com/yuhuan417/feidex/releases/latest/download/dsh-feidex-bridge.tgz`）、GitHub 仓库子目录（`npx @deepseek-ai/dsh@latest plugin --profile web add 'github:yuhuan417/feidex#path:plugins/dsh-feidex-bridge'`）或本地源码路径（`/abs/path/to/feidex/plugins/dsh-feidex-bridge`）将零依赖纯 ESM 插件装入 `web` profile。插件自动监听 `~/.dsh/feidex-bridge.sock`（权限 `0600`，可通过 `DSH_FEIDEX_BRIDGE_SOCKET` 或 `[dsh].socket_path` 覆盖）。
+2. **按需自动启动 `dsh web`**：Feidex 拨号失败且错误属于「socket 不存在 / connection refused」时，会以 `[dsh] auto_start`（默认开启）启动后端，并等待 Bridge socket 出现（`start_timeout_seconds`，默认 60 秒）后重试握手。启动进程使用独立 session / process group；Linux + systemd user manager 下还会放进独立的 transient scope，因此 `systemctl --user stop/restart feidex` 不会连带杀死后端和正在运行的 turn。同一 socket 的并发拨号共享一次启动尝试，失败后 30 秒内不重复拉起。启动命令优先使用 PATH 中的 `dsh web --no-open`，否则回退到 `npx -y @deepseek-ai/dsh@latest web --no-open`；生产部署应通过 `start_command` / `start_args` 固定版本与参数。启动日志默认写入 `~/.cache/feidex/dsh-web.log`，失败时错误与 `/dsh` 状态卡会带出日志尾部。该行为只负责拉起已安装插件的 `dsh web`，不安装插件、不杀进程、不自动升级。
+3. **共享对话与双向同步**：
    - 飞书创建的会话会注册到 DSH `workspaceRegistry`，在 DSH Web 侧栏立即可见；`/session list` 与 `/session resume` 可直接切换 Web 端创建的会话。
    - 对已绑定到飞书的 DSH 会话，在 DSH Web 端手动发起的 turn 或 DSH `goals` 自动续跑的轮次都会通过 `session/event` 推送到 Feidex，自动在飞书创建锚点卡片（`AdoptExternalTurn`）并同步流式输出；用户在飞书回复该卡片可直接 steer 到该 turn。
    - 审批与用户提问（含 `plan-review`）通过 `{ prepend: true }` 挂接 DSH 的 `approval/request` 与 `user-questions/request` waterfall，飞书与 DSH Web 端先答者胜出，另一侧收到 `interaction/resolved` 自动收口并更新卡片；客户端断线时 fail closed。
-3. **能力对齐与已知差异**：
+4. **能力对齐与已知差异**：
    - 支持：`/session` (`list`/`new`/`fork`/`resume`/`permissions`)、`/workspace permissions`、steer、`/stop`、`/history`、`/usage`、`/model` (`provider::model` + `reasoningEffort` + `model_options`)、`/effort`、`/plan`、`/goal`、`/compact`、`/skills`、`/dsh` (`check`/`reconnect`)、与 `codex`/`claude` 自由切换并保留独立 lineage。
-   - 有意隐藏/差异：不暴露 `/review`、`/fast`、`/thread multiagent`、`/workspace multiagent`、MCP elicitation 和辅助模型配置；DSH 审批仅支持「允许一次」(`allowed-once`) /「拒绝」(`rejected`) /「取消」(`cancelled`)，不提供单工具会话级放行；`/dsh` 仅探测与重连，不杀死或自升级外部 `dsh web` 进程。
+   - 工具过程可见性：DSH 的 `tool/call` 只带工具名与原始参数，没有 Codex 的 `commandActions`。`internal/runtime/dsh` 会把 shell 工具必填的 `description` 写进 `command_execution` item，Quiet Mode `progress` 因而在 `工作中` 卡里渲染 `Run: <description>`；其余工具（`read`/`write`/`edit`/`grep`/`glob`/`read_image`/`web_search`/`web_fetch`/`job_*`/goal/schedule/subagent/`present` 等）按共享的 dynamic tool 分类渲染成 `Read`/`Search`/`Fetch`/`Present` 等行为行。命令原文只在 verbose 模式的 `命令执行` 卡片里出现；Web 端按 step 聚合的“运行命令”段落不复制成飞书消息。
+   - 有意隐藏/差异：不暴露 `/review`、`/fast`、`/thread multiagent`、`/workspace multiagent`、MCP elicitation 和辅助模型配置；DSH 审批仅支持「允许一次」(`allowed-once`) /「拒绝」(`rejected`) /「取消」(`cancelled`)，不提供单工具会话级放行；`/dsh` 只探测、重连并按需触发自动启动，不杀死或自升级外部 `dsh web` 进程。
+
+### 自动启动与可用性语义
+
+- 触发条件：Bridge 拨号返回 socket 不存在或 connection refused。权限、协议或 `bridge/initialize` 失败不会重复拉起进程，只作为后端不可用上报。
+- 启动去重：`internal/runtime/dsh` 按 socket 路径共享同一个 launcher，一个 Feidex 进程内同时只存在一个启动尝试；失败后 30 秒冷却，避免每次调用都拉起新进程。
+- 生命周期：启动的 `dsh web` 使用独立 session / process group 并重定向到日志文件；Linux + systemd user manager 下通过 `systemd-run --user --scope` 放进独立 transient scope，`feidex.service` 的 stop/restart 不会波及它。缺少 systemd user manager 的平台仍与 Feidex 进程同生命周期，Feidex 下次连接会按需重新拉起。Feidex 不负责停止或升级它。
+- 可用性语义：连接与握手失败被标记为 `domain/backend.ErrBackendUnavailable`。`internal/application/submission` 不得因为后端不可用而清空 DSH thread 绑定或创建替代会话；用户重试仍针对原 durable session。
+- 启动成功只代表 socket 可拨号，仍必须完成 `bridge/initialize` 才算连接成功；失败细节（启动命令、日志尾部、PID）通过错误信息和 `/dsh` 状态卡暴露。
 
 ---
 
@@ -238,4 +248,4 @@ Codex 协议仍单独遵守状态机审计：`SM-05` 要求 steer 对准 `expect
 - 不让 DSH bridge 成为另一个 Feishu bot 或绕开现有 application/effect/actor 边界。
 - 不把读取 Web 历史等价成接管 Web 进程里的活动任务。
 - 不默认提供任意 profile patch、插件安装或 DSH 全局配置管理的 Feishu UI。
-- 不使用浮动的 `npx @deepseek-ai/dsh@latest` 作为生产启动策略。
+- 不把 `npx @deepseek-ai/dsh@latest` 当作生产启动策略：自动启动只在未配置 `start_command` / `start_args` 时兜底使用它，生产部署应固定 DSH 版本，或用 `[dsh] auto_start = false` 完全关闭自动启动。

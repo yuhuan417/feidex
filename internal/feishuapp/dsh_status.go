@@ -91,14 +91,38 @@ func (s DSHStatusService) RenderCard(sessionKey, notice string) map[string]any {
 	if status.PID > 0 {
 		lines = append(lines, fmt.Sprintf("DSH Web PID: `%d`", status.PID))
 	}
+	if status.AutoStart.Enabled {
+		lines = append(lines, "自动启动: `已启用`")
+	} else {
+		lines = append(lines, "自动启动: `已禁用`")
+	}
+	if cmd := strings.TrimSpace(status.AutoStart.Command); cmd != "" {
+		lines = append(lines, "启动命令: `"+cmd+"`")
+	}
+	if logPath := strings.TrimSpace(status.AutoStart.LogPath); logPath != "" {
+		lines = append(lines, "启动日志: `"+logPath+"`")
+	}
+	if status.AutoStart.PID > 0 {
+		lines = append(lines, fmt.Sprintf("自动启动 PID: `%d`", status.AutoStart.PID))
+	}
 	if errText := strings.TrimSpace(status.LastError); errText != "" && !status.Connected {
 		lines = append(lines, "最近错误: "+errText)
 	}
+	if startErr := strings.TrimSpace(status.AutoStart.LastError); startErr != "" && !status.Connected {
+		lines = append(lines, "自动启动错误: "+startErr)
+	}
 	if !status.Connected {
-		lines = append(lines,
-			"",
-			"请确认已安装 `dsh-feidex-bridge` 插件并启动 `npx @deepseek-ai/dsh@latest web`。",
-		)
+		if status.AutoStart.Enabled {
+			lines = append(lines,
+				"",
+				"连接失败时 Feidex 会自动启动 `dsh web` 并等待 Bridge socket；也可手动运行 `npx @deepseek-ai/dsh@latest web`。",
+			)
+		} else {
+			lines = append(lines,
+				"",
+				"自动启动已关闭；请手动启动 `npx @deepseek-ai/dsh@latest web`，或在 config.toml 设置 `[dsh] auto_start = true`。",
+			)
+		}
 	}
 	if trimmed := strings.TrimSpace(notice); trimmed != "" {
 		lines = append(lines, "", trimmed)

@@ -87,8 +87,9 @@ npx @deepseek-ai/dsh@latest plugin --profile web add https://github.com/yuhuan41
 # npx @deepseek-ai/dsh@latest plugin --profile web add 'github:yuhuan417/feidex#path:plugins/dsh-feidex-bridge'
 # 本地源码调试：
 # npx @deepseek-ai/dsh@latest plugin --profile web add /path/to/feidex/plugins/dsh-feidex-bridge
-npx @deepseek-ai/dsh@latest web
-# 并在 config.toml 中设置 backend = "dsh"（或启动后在飞书发 /backend 选择 DSH）
+# 并在 config.toml 中设置 backend = "dsh"（或启动后在飞书发 /backend 选择 DSH）。
+# Feidex 会在连接失败时自动启动 `dsh web`（[dsh] auto_start，默认开启，日志见 ~/.cache/feidex/dsh-web.log）；
+# 也可以自行常驻：npx @deepseek-ai/dsh@latest web
 
 # 启动
 feidex serve --config config.toml

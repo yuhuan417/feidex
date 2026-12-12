@@ -41,6 +41,15 @@ type ClaudeCore interface {
 	Close() error
 }
 
+// DSHStartStatus summarizes Feidex-managed auto-start of `dsh web`.
+type DSHStartStatus struct {
+	Enabled   bool
+	Command   string
+	LogPath   string
+	PID       int
+	LastError string
+}
+
 // DSHBridgeStatus summarizes the live connection state to the DSH Web bridge plugin.
 type DSHBridgeStatus struct {
 	Connected               bool
@@ -52,6 +61,7 @@ type DSHBridgeStatus struct {
 	DefaultPermissionPreset string
 	Capabilities            dshrpc.BridgeCapabilities
 	LastError               string
+	AutoStart               DSHStartStatus
 }
 
 // DSHCore is the interface for the DSH Web bridge runtime service.

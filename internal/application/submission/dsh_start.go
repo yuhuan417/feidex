@@ -2,11 +2,13 @@ package submission
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
 	"time"
 
+	domainbackend "feidex/internal/domain/backend"
 	"feidex/internal/domain/conversation"
 	domainsubmission "feidex/internal/domain/submission"
 	"feidex/internal/domain/workspace"
@@ -95,7 +97,10 @@ func (s SubmissionQueueService) StartNextDSHSubmissionWithFailureNoticeEx(sessio
 	ensureCtx, ensureCancel := context.WithTimeout(a.context(), 30*time.Second)
 	dshSessionID, err := dshClient.EnsureSession(ensureCtx, sessionKey, ws, threadID, snapshot.Model)
 	ensureCancel()
-	if err != nil && threadID != "" {
+	// A backend that is merely down or still starting is not a session-level
+	// failure: retrying here would silently replace the durable DSH session with
+	// an empty one. Keep the lineage and let the caller retry after recovery.
+	if err != nil && threadID != "" && !errors.Is(err, domainbackend.ErrBackendUnavailable) {
 		slog.Warn("DSH session resume failed; starting fresh session",
 			"session_key", sessionKey,
 			"submission_id", sub.ID,
