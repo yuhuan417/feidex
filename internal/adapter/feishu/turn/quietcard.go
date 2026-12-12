@@ -300,10 +300,28 @@ func EntryPrefix(key string) string {
 }
 
 // BuildQuietCommandExecutionLines formats command execution items for quiet display.
+//
+// Codex reports structured commandActions (read/list/search), which are
+// condensed into merged verb lines. Backends that only report a human-written
+// command description (for example DSH's bash `description`) fall back to that
+// description so command activity is still visible in the working card.
 func BuildQuietCommandExecutionLines(item map[string]any, workspaceCwd string) []string {
-	if NormalizeWorkingStatus(item["status"]) != "completed" {
+	status := NormalizeWorkingStatus(item["status"])
+	if status != "completed" && status != "failed" {
 		return nil
 	}
+	if status == "completed" {
+		if lines := buildQuietCommandActionLines(item, workspaceCwd); len(lines) > 0 {
+			return lines
+		}
+	}
+	if description := turnitem.SingleLineText(turnitem.StringValue(item["description"])); description != "" {
+		return []string{"Run: " + turnitem.Truncate(description, 100)}
+	}
+	return nil
+}
+
+func buildQuietCommandActionLines(item map[string]any, workspaceCwd string) []string {
 	actions, _ := item["commandActions"].([]any)
 	if len(actions) == 0 {
 		return nil

@@ -379,3 +379,93 @@ func TestCompactQuietWorkingLinesMergesAdjacentSameVerb(t *testing.T) {
 		t.Fatalf("compacted lines should merge adjacent same verbs: %q", got)
 	}
 }
+
+func TestBuildQuietCommandExecutionLinesFallsBackToDescription(t *testing.T) {
+	workspace := t.TempDir()
+
+	completed := map[string]any{
+		"type":        "commandExecution",
+		"status":      "completed",
+		"command":     "go test ./internal/app",
+		"description": "  Run the app package tests  ",
+	}
+	got := BuildQuietCommandExecutionLines(completed, workspace)
+	if len(got) != 1 || got[0] != "Run: Run the app package tests" {
+		t.Fatalf("completed description lines = %#v", got)
+	}
+
+	failed := map[string]any{
+		"type":        "commandExecution",
+		"status":      "failed",
+		"command":     "go test ./internal/app",
+		"description": "Run the app package tests",
+	}
+	got = BuildQuietCommandExecutionLines(failed, workspace)
+	if len(got) != 1 || got[0] != "Run: Run the app package tests" {
+		t.Fatalf("failed description lines = %#v", got)
+	}
+
+	inProgress := map[string]any{
+		"type":        "commandExecution",
+		"status":      "in_progress",
+		"description": "Run the app package tests",
+	}
+	if got := BuildQuietCommandExecutionLines(inProgress, workspace); got != nil {
+		t.Fatalf("in-progress description lines = %#v, want nil", got)
+	}
+
+	withoutDescription := map[string]any{
+		"type":    "commandExecution",
+		"status":  "completed",
+		"command": "go test ./internal/app",
+	}
+	if got := BuildQuietCommandExecutionLines(withoutDescription, workspace); got != nil {
+		t.Fatalf("description-less lines = %#v, want nil", got)
+	}
+
+	// Structured command actions stay authoritative when a backend reports them.
+	withActions := map[string]any{
+		"type":        "commandExecution",
+		"status":      "completed",
+		"description": "Read the quiet mode implementation",
+		"commandActions": []any{
+			map[string]any{"type": "read", "path": filepath.Join(workspace, "internal", "app", "quiet_mode.go")},
+		},
+	}
+	got = BuildQuietCommandExecutionLines(withActions, workspace)
+	if len(got) != 1 || got[0] != "Read `quiet_mode.go`" {
+		t.Fatalf("commandActions lines = %#v", got)
+	}
+
+	truncated := map[string]any{
+		"type":        "commandExecution",
+		"status":      "completed",
+		"description": strings.Repeat("走", 160),
+	}
+	got = BuildQuietCommandExecutionLines(truncated, workspace)
+	if len(got) != 1 || !strings.HasSuffix(got[0], "…") || len([]rune(got[0])) > len("Run: ")+100 {
+		t.Fatalf("truncated description lines = %#v", got)
+	}
+
+	multiline := map[string]any{
+		"type":        "commandExecution",
+		"status":      "completed",
+		"description": "Run the suite\nfor internal/app",
+	}
+	got = BuildQuietCommandExecutionLines(multiline, workspace)
+	if len(got) != 1 || got[0] != "Run: Run the suite for internal/app" {
+		t.Fatalf("multiline description lines = %#v", got)
+	}
+}
+
+func TestWorkingCardLinesIncludeCommandDescription(t *testing.T) {
+	workspace := t.TempDir()
+	_, lines := BuildWorkingCardLines("call-1", map[string]any{
+		"type":        "commandExecution",
+		"status":      "completed",
+		"description": "List runtime backends",
+	}, workspace)
+	if len(lines) != 1 || lines[0] != "Run: List runtime backends" {
+		t.Fatalf("working card lines = %#v", lines)
+	}
+}

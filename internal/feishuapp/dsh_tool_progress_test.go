@@ -1,0 +1,56 @@
+package feishuapp
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"feidex/internal/adapter/feishu/turn"
+	"feidex/internal/adapter/feishu/turnitem"
+	"feidex/internal/config"
+)
+
+// DSH never reports Codex-style command actions; its shell tools carry a
+// human description instead. Progress mode must surface that description on
+// the working card instead of silently dropping the command item.
+func TestCompleteTurnItemProgressModeShowsDSHCommandDescription(t *testing.T) {
+	a, ff, _ := newTestApp(t)
+	a.cfg.Feishu.Quiet = config.QuietModeProgress
+	sub := seedActiveSubmission(t, a, "sess-1", "thread-1", "turn-1")
+
+	a.bindings.TurnPresentation.NoteTurnStarted("sess-1", sub)
+	a.bindings.TurnPresentation.CompleteTurnItem(context.Background(), "thread-1", "turn-1", "call-1", turnitem.NewProtocolItemWithID("call-1", map[string]any{
+		"id":          "call-1",
+		"type":        "command_execution",
+		"command":     "go test ./internal/app",
+		"description": "Run the app package tests",
+		"status":      "completed",
+	}))
+
+	if len(ff.replyCards) != 1 {
+		t.Fatalf("reply card count after command = %d, want 1", len(ff.replyCards))
+	}
+	if got := cardHeaderTitle(t, ff.replyCards[0]); !strings.Contains(got, turn.QuietWorkingCardTitle) {
+		t.Fatalf("working card title = %q, want to contain %q", got, turn.QuietWorkingCardTitle)
+	}
+	if body := cardMarkdownContent(t, ff.replyCards[0]); !strings.Contains(body, "Run: Run the app package tests") {
+		t.Fatalf("working card body after command = %q", body)
+	}
+
+	a.bindings.TurnPresentation.CompleteTurnItem(context.Background(), "thread-1", "turn-1", "call-2", turnitem.NewProtocolItemWithID("call-2", map[string]any{
+		"id":          "call-2",
+		"type":        "command_execution",
+		"command":     "git status --short",
+		"description": "Show repository status",
+		"status":      "failed",
+	}))
+	if len(ff.replyCards) != 1 || len(ff.patchedCards) != 1 {
+		t.Fatalf("card counts after failed command: reply=%d patch=%d", len(ff.replyCards), len(ff.patchedCards))
+	}
+	body := cardMarkdownContent(t, ff.patchedCards[0])
+	for _, want := range []string{"Run: Run the app package tests", "Run: Show repository status"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("patched working card body %q missing %q", body, want)
+		}
+	}
+}

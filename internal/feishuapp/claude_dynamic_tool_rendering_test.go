@@ -292,6 +292,68 @@ func TestDynamicToolRenderingCoversAllFourBackendsAndGenericFallback(t *testing.
 		wantProgress string
 	}{
 		{
+			name: "dsh_web_search_queries",
+			item: map[string]any{
+				"type":   "dynamic_tool_call",
+				"tool":   "web_search",
+				"status": "completed",
+				"input": map[string]any{
+					"queries": []any{"dsh bridge", "feishu card"},
+				},
+			},
+			wantTitle:    "网络工具",
+			wantColor:    "blue",
+			wantSummary:  "dsh bridge | feishu card",
+			wantProgress: "Searching the web: `dsh bridge | feishu card`",
+		},
+		{
+			name: "dsh_read_image",
+			item: map[string]any{
+				"type":   "dynamic_tool_call",
+				"tool":   "read_image",
+				"status": "completed",
+				"input": map[string]any{
+					"file_path": filepath.Join(workspace, "tmp", "chart.png"),
+				},
+			},
+			wantTitle:    "代码工具",
+			wantColor:    "orange",
+			wantSummary:  "- 读取: `tmp/chart.png`",
+			wantProgress: "Read `chart.png`",
+		},
+		{
+			name: "dsh_present",
+			item: map[string]any{
+				"type":   "dynamic_tool_call",
+				"tool":   "present",
+				"status": "completed",
+				"input": map[string]any{
+					"files": []any{
+						map[string]any{"path": filepath.Join(workspace, "work", "RESULT.md"), "description": "结果记录"},
+					},
+				},
+			},
+			wantTitle:    "交付文件",
+			wantColor:    "green",
+			wantSummary:  "`work/RESULT.md`",
+			wantProgress: "Present `RESULT.md`",
+		},
+		{
+			name: "dsh_job_output",
+			item: map[string]any{
+				"type":   "dynamic_tool_call",
+				"tool":   "job_output",
+				"status": "completed",
+				"input": map[string]any{
+					"job_id": "bash-bef924ad7a2b4659",
+				},
+			},
+			wantTitle:    "Shell 工具",
+			wantColor:    "blue",
+			wantSummary:  "- 作业: `bash-bef924ad7a2b4659`",
+			wantProgress: "Read job output `bash-bef924ad7a2b4659`",
+		},
+		{
 			name: "agy_read_file",
 			item: map[string]any{
 				"type":   "dynamic_tool_call",

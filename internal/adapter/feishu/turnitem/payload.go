@@ -94,6 +94,11 @@ func BuildTurnItemCardPayload(itemID string, item map[string]any, workspaceCwd s
 			exitCode, hasExitCode = IntValue(item["exitCode"])
 		}
 		payload.SummaryText = SummarizeCommandExecution(command, output, status, OptionalIntPointer(exitCode, hasExitCode))
+		// DSH shell tools describe the command's purpose instead of exposing
+		// Codex-style command actions; keep that description on the card.
+		if description := SingleLineText(StringValue(item["description"])); description != "" {
+			payload.SummaryText = JoinMarkdownSections("说明: "+description, payload.SummaryText)
+		}
 		payload.DetailText = FormatTurnCommandOutput(output)
 	case "file_change":
 		payload.SummaryText, payload.DetailText = SummarizeFileChangeItem(item, workspaceCwd)

@@ -402,6 +402,7 @@ Config behavior:
 Implementation rule:
 
 - Only `progress` may create or update the dynamic `工作中` card.
+- Command progress lines normally come from Codex-style structured `commandActions`. A backend that only reports a human description (DSH shell tools) must carry it on the normalized `command_execution` item as `description`, which renders as `Run: <description>`; do not drop the item and do not fall back to dumping the raw command into the working card.
 - A `工作中` card may be reused by the first substantive card only when it contains only the reasoning placeholder (`思考中...`). Examples of substantive cards are approval requests, tool user input, elicitation, agent messages, plans, final output, and terminal status cards.
 - Once a `工作中` card contains command/file/search/tool progress, it is itself substantive content and must not be patched into approval, final, or terminal output.
 - If an approval or other server-request card reuses a reasoning-only `工作中` card, later final output must be sent as a new reply card instead of patching that approval card.

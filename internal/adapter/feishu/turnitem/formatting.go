@@ -31,6 +31,13 @@ func MarkdownInlineCode(s string) string {
 	return "`" + s + "`"
 }
 
+// SingleLineText collapses whitespace, including newlines, into single spaces.
+// Card progress lines are newline-delimited, so free-form descriptions must be
+// normalized before they become one line.
+func SingleLineText(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
 func TrimmedNonEmptyStrings(values []string) []string {
 	result := make([]string, 0, len(values))
 	for _, value := range values {

@@ -371,3 +371,30 @@ func TestTurnItemCardHelpers(t *testing.T) {
 func normalizeMarkdown(text string) string {
 	return strings.TrimSpace(text)
 }
+
+func TestCommandExecutionPayloadIncludesDescription(t *testing.T) {
+	payload, ok := BuildTurnItemCardPayload("call-1", map[string]any{
+		"type":        "commandExecution",
+		"command":     "go test ./...",
+		"description": "Run the full test suite",
+		"status":      "completed",
+	}, "")
+	if !ok {
+		t.Fatal("expected command payload")
+	}
+	if !strings.HasPrefix(payload.SummaryText, "说明: Run the full test suite") {
+		t.Fatalf("summary = %q", payload.SummaryText)
+	}
+	if !strings.Contains(payload.SummaryText, "go test ./...") || !strings.Contains(payload.SummaryText, "status=completed") {
+		t.Fatalf("summary = %q", payload.SummaryText)
+	}
+
+	withoutDescription, ok := BuildTurnItemCardPayload("call-2", map[string]any{
+		"type":    "commandExecution",
+		"command": "go test ./...",
+		"status":  "completed",
+	}, "")
+	if !ok || strings.Contains(withoutDescription.SummaryText, "说明:") {
+		t.Fatalf("command payload without description = %#v / %v", withoutDescription, ok)
+	}
+}

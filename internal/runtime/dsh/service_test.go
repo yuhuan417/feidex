@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	dshadapter "feidex/internal/adapter/backend/dsh"
 	"feidex/internal/adapter/feishu/turnitem"
 	"feidex/internal/config"
 	domainsubmission "feidex/internal/domain/submission"
@@ -174,5 +175,62 @@ func TestDSHServiceTurnLifecycleAndWebSync(t *testing.T) {
 	defer stream.mu.Unlock()
 	if len(stream.done) != 1 || stream.done[0].Raw["phase"] != "final_answer" || stream.done[0].Raw["text"] != "answer from dsh" {
 		t.Fatalf("unexpected completed items: %+v", stream.done)
+	}
+}
+
+func TestBuildDSHToolItemCarriesShellDescriptionAndDynamicInput(t *testing.T) {
+	callWire := func(name, args string) dshrpc.SessionEventWire {
+		payload, err := json.Marshal(map[string]any{
+			"turn": 1, "step": 1, "callId": "call-1", "name": name, "arguments": args,
+		})
+		if err != nil {
+			t.Fatalf("marshal call: %v", err)
+		}
+		return dshrpc.SessionEventWire{Type: "tool/call", Data: payload}
+	}
+
+	tc, ok := dshadapter.DecodeToolCall(callWire("bash", `{"description":"  Run the tests  ","command":"go test ./..."}`))
+	if !ok {
+		t.Fatal("decode bash tool call")
+	}
+	started := buildDSHToolItem(tc, nil)
+	if started.Type != "command_execution" {
+		t.Fatalf("started item type = %q", started.Type)
+	}
+	startedRaw := started.MergedRaw()
+	if startedRaw["command"] != "go test ./..." || startedRaw["status"] != "in_progress" {
+		t.Fatalf("started raw = %#v", startedRaw)
+	}
+	if startedRaw["description"] != "Run the tests" {
+		t.Fatalf("started description = %#v", startedRaw["description"])
+	}
+
+	resultWire := dshrpc.SessionEventWire{
+		Type: "tool/result",
+		Data: json.RawMessage(`{"turn":1,"step":1,"message":{"toolCallId":"call-1","toolName":"bash","content":[{"type":"text","text":"ok"}]}}`),
+	}
+	tr, ok := dshadapter.DecodeToolResult(resultWire)
+	if !ok {
+		t.Fatal("decode bash tool result")
+	}
+	completedRaw := buildDSHToolItem(tc, &tr).MergedRaw()
+	if completedRaw["status"] != "completed" || completedRaw["aggregated_output"] != "ok" {
+		t.Fatalf("completed raw = %#v", completedRaw)
+	}
+	if completedRaw["description"] != "Run the tests" {
+		t.Fatalf("completed description = %#v", completedRaw["description"])
+	}
+
+	readCall, ok := dshadapter.DecodeToolCall(callWire("read", `{"file_path":"/tmp/y.go"}`))
+	if !ok {
+		t.Fatal("decode read tool call")
+	}
+	readRaw := buildDSHToolItem(readCall, nil).MergedRaw()
+	if readRaw["type"] != "dynamic_tool_call" || readRaw["tool"] != "read" {
+		t.Fatalf("read raw = %#v", readRaw)
+	}
+	input, _ := readRaw["input"].(map[string]any)
+	if input["file_path"] != "/tmp/y.go" {
+		t.Fatalf("read input = %#v", readRaw["input"])
 	}
 }
