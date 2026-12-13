@@ -372,6 +372,41 @@ func TestConvertMessageAttachmentsRecallAndReaction(t *testing.T) {
 		t.Fatalf("convertMessageRecall() = %+v, want ids", recall)
 	}
 
+	removed := a.convertBotGroupRemoved(&larkim.P2ChatMemberBotDeletedV1{
+		Event: &larkim.P2ChatMemberBotDeletedV1Data{
+			ChatId: strPtr("chat-removed"),
+			Name:   strPtr("Removed Group"),
+		},
+	})
+	if removed == nil || removed.ChatID != "chat-removed" || removed.ChatName != "Removed Group" {
+		t.Fatalf("convertBotGroupRemoved() = %+v, want chat ids", removed)
+	}
+	if got := a.convertBotGroupRemoved(&larkim.P2ChatMemberBotDeletedV1{
+		Event: &larkim.P2ChatMemberBotDeletedV1Data{ChatId: strPtr("  ")},
+	}); got != nil {
+		t.Fatalf("convertBotGroupRemoved(empty chat) = %+v, want nil", got)
+	}
+	if got := a.convertBotGroupRemoved(nil); got != nil {
+		t.Fatalf("convertBotGroupRemoved(nil) = %+v, want nil", got)
+	}
+	disbanded := a.convertChatDisbanded(&larkim.P2ChatDisbandedV1{
+		Event: &larkim.P2ChatDisbandedV1Data{
+			ChatId: strPtr("chat-disbanded"),
+			Name:   strPtr("Disbanded Group"),
+		},
+	})
+	if disbanded == nil || disbanded.ChatID != "chat-disbanded" || disbanded.ChatName != "Disbanded Group" {
+		t.Fatalf("convertChatDisbanded() = %+v, want chat ids", disbanded)
+	}
+	if got := a.convertChatDisbanded(&larkim.P2ChatDisbandedV1{
+		Event: &larkim.P2ChatDisbandedV1Data{ChatId: strPtr("  ")},
+	}); got != nil {
+		t.Fatalf("convertChatDisbanded(empty chat) = %+v, want nil", got)
+	}
+	if got := a.convertChatDisbanded(nil); got != nil {
+		t.Fatalf("convertChatDisbanded(nil) = %+v, want nil", got)
+	}
+
 	reaction := a.convertMessageReaction(&larkim.P2MessageReactionCreatedV1{
 		Event: &larkim.P2MessageReactionCreatedV1Data{
 			MessageId:    strPtr("msg-1"),

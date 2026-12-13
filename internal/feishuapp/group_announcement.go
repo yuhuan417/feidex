@@ -59,16 +59,27 @@ func GroupAnnouncementRefresh(deps GroupAnnouncementRefreshDependencies) func(co
 	}
 }
 
-// markGroupAnnouncementBotAbsent records that Feishu reports the app is no
-// longer a member of chatID, so later refreshes skip it instead of retrying a
-// request that cannot succeed. Cleared by clearGroupAnnouncementBotAbsent when
-// the bot is added back.
+// markGroupAnnouncementBotAbsent records that the app is no longer a member of
+// chatID. handleBotGroupRemoved calls it from the authoritative bot-removed
+// event; the service also sets the same mark when an announcement API replies
+// with the platform's "bot is not in the chat" error.
+func markGroupAnnouncementBotAbsent(announcements announcement.Service, chatID string) {
+	if strings.TrimSpace(chatID) == "" {
+		return
+	}
+	if err := announcements.SetAbsent(chatID, true); err != nil {
+		slog.Warn("mark announcement membership absent failed", "chat_id", chatID, "error", err)
+	}
+}
+
+// clearGroupAnnouncementBotAbsent removes the "no longer a member" mark after
+// the bot is added back, so its announcement can be refreshed again.
 func clearGroupAnnouncementBotAbsent(announcements announcement.Service, chatID string) {
 	if strings.TrimSpace(chatID) == "" {
 		return
 	}
 	if err := announcements.SetAbsent(chatID, false); err != nil {
-		slog.Warn("clear announcement membership failed", "error", err)
+		slog.Warn("clear announcement membership failed", "chat_id", chatID, "error", err)
 	}
 }
 

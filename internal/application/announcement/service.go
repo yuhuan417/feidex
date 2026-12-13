@@ -41,6 +41,9 @@ func NewStatus(marker, content, stable, hash, bot string, updated time.Time) Sta
 	return Status{marker: marker, content: content, stableContent: stable, stableHash: hash, botOpenID: bot, updatedAt: updated}
 }
 func (s Service) SetAbsent(chatID string, absent bool) error {
+	if s.Repository == nil {
+		return nil
+	}
 	record := s.Repository.GroupAnnouncementBlock("group", chatID)
 	if record == nil {
 		if !absent {
@@ -66,9 +69,10 @@ func (s Service) Refresh(ctx context.Context, chatID string, status, common Stat
 	if st == nil {
 		return nil
 	}
-	// A chat the bot has left stays in state forever (there is no handler for
-	// being removed), so skip it rather than paying for a request that can only
-	// fail. handleBotGroupAdded clears the mark when the bot is added back.
+	// A chat the bot has left is marked absent by the bot-removed handler, and
+	// by a BotAbsent API failure below; skip it rather than paying for a
+	// request that can only fail. handleBotGroupAdded clears the mark when the
+	// bot is added back.
 	if existing := st.GroupAnnouncementBlock("group", chatID); existing != nil && existing.BotAbsent {
 		return nil
 	}

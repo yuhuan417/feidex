@@ -115,7 +115,7 @@ func workspaceCardActionHandlers(inputs WorkspaceCardActionInputs) map[string]ca
 		},
 		"workspace.delete.menu": func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
 			if groupBindingSessionScopeActive(inputs.BindingCommands.scope, actionSessionKey(action)) {
-				return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "warning", Content: "群聊中不能删除本机 workspace，请私聊该 Bot 使用 /workspace delete"}}, nil
+				return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "warning", Content: groupWorkspaceDeleteBlockedToast}}, nil
 			}
 			return inputs.WorkspaceConfiguration.CompleteWorkspaceDeleteMenu(actionSessionKey(action))
 		},
@@ -180,13 +180,43 @@ func workspaceCardActionHandlers(inputs WorkspaceCardActionInputs) map[string]ca
 
 }
 
-func workspaceDeletePortCardActionHandlers(service workspacecmd.WorkspaceDeleteActions) map[string]cardActionPortHandler {
+const groupWorkspaceDeleteBlockedToast = "群聊中不能删除本机 workspace，请私聊该 Bot 使用 /workspace delete"
+
+func workspaceDeletePortCardActionHandlers(service workspacecmd.WorkspaceDeleteActions, isGroupScope func(string) bool) map[string]cardActionPortHandler {
+	guardGroup := func(sessionKey string) *callback.CardActionTriggerResponse {
+		if isGroupScope != nil && isGroupScope(sessionKey) {
+			return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "warning", Content: groupWorkspaceDeleteBlockedToast}}
+		}
+		return nil
+	}
 	return map[string]cardActionPortHandler{
 		"workspace.delete.prompt": func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
-			return service.CompleteWorkspaceDeletePrompt(action, actionSessionKey(action), actionStringValue(action, "workspace_id"))
+			sessionKey := actionSessionKey(action)
+			if blocked := guardGroup(sessionKey); blocked != nil {
+				return blocked, nil
+			}
+			return service.CompleteWorkspaceDeletePrompt(action, sessionKey, actionStringValue(action, "workspace_id"))
 		},
 		"workspace.delete.confirm": func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
-			return service.CompleteWorkspaceDeleteConfirm(actionSessionKey(action), actionStringValue(action, "workspace_id"))
+			sessionKey := actionSessionKey(action)
+			if blocked := guardGroup(sessionKey); blocked != nil {
+				return blocked, nil
+			}
+			return service.CompleteWorkspaceDeleteConfirm(sessionKey, actionStringValue(action, "workspace_id"))
+		},
+		"workspace.delete.force.prompt": func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
+			sessionKey := actionSessionKey(action)
+			if blocked := guardGroup(sessionKey); blocked != nil {
+				return blocked, nil
+			}
+			return service.CompleteWorkspaceDeleteForcePrompt(sessionKey, actionStringValue(action, "workspace_id"))
+		},
+		"workspace.delete.force.confirm": func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
+			sessionKey := actionSessionKey(action)
+			if blocked := guardGroup(sessionKey); blocked != nil {
+				return blocked, nil
+			}
+			return service.CompleteWorkspaceDeleteForceConfirm(sessionKey, actionStringValue(action, "workspace_id"))
 		},
 	}
 }

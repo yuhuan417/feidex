@@ -54,5 +54,5 @@ func AttachEffectRuntime(owner *runtime.FrontendOwner, client FeishuClient, fron
 // binding itself lives in internal/app's thin boundary.
 func InstallFeishuPolicies(inputs FeishuPolicyInputs) {
 	configureGroupMessagePolicy(inputs.Client, inputs.GroupMessages)
-	configureGroupPrimaryEvents(inputs)
+	configureBotGroupEvents(inputs)
 }

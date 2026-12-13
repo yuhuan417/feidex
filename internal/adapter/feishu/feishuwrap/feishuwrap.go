@@ -60,6 +60,14 @@ func (c *CommandCaptureClient) SetBotGroupAddedHandler(handler func(*feishu.BotG
 	}
 }
 
+func (c *CommandCaptureClient) SetBotGroupRemovedHandler(handler func(*feishu.BotGroupEvent)) {
+	if configurable, ok := c.Base.(interface {
+		SetBotGroupRemovedHandler(func(*feishu.BotGroupEvent))
+	}); ok {
+		configurable.SetBotGroupRemovedHandler(handler)
+	}
+}
+
 func (c *CommandCaptureClient) Start(ctx context.Context) error {
 	return c.Base.Start(ctx)
 }
@@ -271,6 +279,14 @@ func (n *NotifyingFeishuClient) SetBotGroupAddedHandler(handler func(*feishu.Bot
 		SetBotGroupAddedHandler(func(*feishu.BotGroupEvent))
 	}); ok {
 		configurable.SetBotGroupAddedHandler(handler)
+	}
+}
+
+func (n *NotifyingFeishuClient) SetBotGroupRemovedHandler(handler func(*feishu.BotGroupEvent)) {
+	if configurable, ok := n.Base.(interface {
+		SetBotGroupRemovedHandler(func(*feishu.BotGroupEvent))
+	}); ok {
+		configurable.SetBotGroupRemovedHandler(handler)
 	}
 }
 

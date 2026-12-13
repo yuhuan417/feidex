@@ -142,6 +142,12 @@ func BuildWorkspaceConfigurationService(inputs WorkspaceConfigurationInputs) *wo
 			RenderDeleteConfirmCard: func(sessionKey, workspaceID string) (map[string]any, error) {
 				return inputs.Presentation.RenderWorkspaceDeleteConfirmCard(sessionKey, workspaceID)
 			},
+			RenderDeleteBlockedCard: func(sessionKey, workspaceID, reason string) map[string]any {
+				return inputs.Presentation.RenderWorkspaceDeleteBlockedCard(sessionKey, workspaceID, reason)
+			},
+			RenderDeleteForceConfirmCard: func(sessionKey string, impact workspacecmd.DeletionImpact) map[string]any {
+				return inputs.Presentation.RenderWorkspaceDeleteForceConfirmCard(sessionKey, impact)
+			},
 			RenderCloneSwitchExistingCard: func(sessionKey, workspaceID, targetDir string) map[string]any {
 				return inputs.Presentation.RenderWorkspaceCloneSwitchExistingCard(sessionKey, workspaceID, targetDir)
 			},

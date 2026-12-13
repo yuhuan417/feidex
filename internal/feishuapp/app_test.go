@@ -1121,8 +1121,11 @@ func TestWorkspaceDeleteMenuUsesSelectStatic(t *testing.T) {
 		t.Fatalf("workspace delete select option value = %q, want drop", got)
 	}
 	body := cardMarkdownContent(t, card)
-	if !strings.Contains(body, "当前工作区不可删除") {
+	if !strings.Contains(body, "当前工作区默认不可删除") {
 		t.Fatalf("workspace delete menu body = %q", body)
+	}
+	if labels := cardButtonLabelsByAction(card); labels["workspace.delete.force.prompt"] != "强制删除当前工作区…" {
+		t.Fatalf("workspace delete menu force control = %q", labels["workspace.delete.force.prompt"])
 	}
 }
 
@@ -3817,4 +3820,194 @@ func TestCompleteThreadResumeRejectsThreadFromDifferentWorkspace(t *testing.T) {
 	if got := a.store.GetSession(sessionKey); got == nil || got.ActiveThreadID != "" {
 		t.Fatalf("session after rejected resume = %+v, want no active thread", got)
 	}
+}
+
+// A workspace used by a group binding cannot be deleted normally, but the
+// blocked prompt must offer an explicit force path that clears the binding in
+// the same commit as the configuration deletion.
+func TestWorkspaceForceDeleteClearsGroupBindingAfterConfirmation(t *testing.T) {
+	a, ff, _ := newTestApp(t)
+	a.cfg.Workspaces = []config.Workspace{
+		{ID: "default", Name: "Default", Cwd: t.TempDir(), ApprovalPolicy: "on-request", SandboxMode: "workspace-write"},
+		{ID: "drop", Name: "Drop", Cwd: t.TempDir(), ApprovalPolicy: "on-request", SandboxMode: "workspace-write"},
+	}
+	msg := &feishu.InboundMessage{ChatType: "p2p", ChatID: "chat-force-delete", MessageID: "msg-force-delete", UserID: "user-1"}
+	sessionKey := a.configView().makeSessionKey(msg)
+	if err := a.State().SaveSession(&conversation.Session{Key: sessionKey, ChatType: msg.ChatType, ChatID: msg.ChatID, WorkspaceID: "default"}); err != nil {
+		t.Fatalf("SaveSession() error = %v", err)
+	}
+	groupBindingID := defaultBindingID(a.FrontendID(), "group", "chat-bound")
+	if err := a.State().SaveAgentBinding(&state.AgentBinding{
+		ID: groupBindingID, FrontendID: a.FrontendID(), ChatType: "group", ChatID: "chat-bound",
+		WorkspaceID: "drop", Status: state.AgentBindingStatusActive.String(),
+	}); err != nil {
+		t.Fatalf("SaveAgentBinding() error = %v", err)
+	}
+
+	actions := a.bindings.WorkspaceConfiguration.WorkspaceDeleteActions()
+	blocked, err := actions.CompleteWorkspaceDeletePrompt(&feishu.CardAction{Option: "drop"}, sessionKey, "")
+	if err != nil {
+		t.Fatalf("CompleteWorkspaceDeletePrompt() error = %v", err)
+	}
+	if blocked == nil || blocked.Card == nil {
+		t.Fatalf("blocked delete response = %+v, want force prompt card", blocked)
+	}
+	blockedCard, _ := blocked.Card.Data.(map[string]any)
+	if !cardHasActionForTest(blockedCard, "workspace.delete.force.prompt") {
+		t.Fatalf("blocked card actions = %v, want workspace.delete.force.prompt", cardButtonLabelsByAction(blockedCard))
+	}
+	if config.FindWorkspace(a.cfg, "drop") == nil {
+		t.Fatal("blocked prompt removed the workspace before confirmation")
+	}
+
+	preview, err := actions.CompleteWorkspaceDeleteForcePrompt(sessionKey, "drop")
+	if err != nil {
+		t.Fatalf("CompleteWorkspaceDeleteForcePrompt() error = %v", err)
+	}
+	previewCard, _ := preview.Card.Data.(map[string]any)
+	if !cardHasActionForTest(previewCard, "workspace.delete.force.confirm") {
+		t.Fatalf("force preview actions = %v, want workspace.delete.force.confirm", cardButtonLabelsByAction(previewCard))
+	}
+	if body := cardMarkdownContent(t, previewCard); !strings.Contains(body, "群绑定: 1 个") || !strings.Contains(body, "alt") && !strings.Contains(body, "default") {
+		t.Fatalf("force preview body = %q, want binding count and fallback", body)
+	}
+
+	confirmed, err := actions.CompleteWorkspaceDeleteForceConfirm(sessionKey, "drop")
+	if err != nil {
+		t.Fatalf("CompleteWorkspaceDeleteForceConfirm() error = %v", err)
+	}
+	if confirmed == nil || confirmed.Toast == nil || confirmed.Toast.Type != "success" {
+		t.Fatalf("force confirm response = %+v", confirmed)
+	}
+	if config.FindWorkspace(a.cfg, "drop") != nil {
+		t.Fatal("force delete left the workspace configuration in place")
+	}
+	binding := a.State().AgentBinding(groupBindingID)
+	if binding == nil || binding.WorkspaceID != "" || binding.Status != state.AgentBindingStatusPending.String() {
+		t.Fatalf("group binding after force delete = %+v, want pending without workspace", binding)
+	}
+	if len(ff.replyCardsSnapshot()) != 0 {
+		t.Fatalf("card actions unexpectedly replied through message API: %d", len(ff.replyCardsSnapshot()))
+	}
+}
+
+func TestWorkspaceDeleteForceCommandOnlyShowsConfirmation(t *testing.T) {
+	a, ff, _ := newTestApp(t)
+	dropDir := t.TempDir()
+	a.cfg.Workspaces = []config.Workspace{
+		{ID: "default", Name: "Default", Cwd: t.TempDir(), ApprovalPolicy: "on-request", SandboxMode: "workspace-write"},
+		{ID: "drop", Name: "Drop", Cwd: dropDir, ApprovalPolicy: "on-request", SandboxMode: "workspace-write"},
+	}
+	msg := &feishu.InboundMessage{ChatType: "p2p", ChatID: "chat-force-cmd", MessageID: "msg-force-cmd", UserID: "user-1"}
+	if err := a.bindings.WorkspaceConfiguration.CommandWorkspace(msg, []string{"delete", "--force", "drop"}, a.bindings.WorkspaceManagement); err != nil {
+		t.Fatalf("CommandWorkspace(delete --force) error = %v", err)
+	}
+	cards := ff.replyCardsSnapshot()
+	if len(cards) != 1 {
+		t.Fatalf("force command reply cards = %d, want 1", len(cards))
+	}
+	card := cards[0]
+	if !cardHasActionForTest(card, "workspace.delete.force.confirm") {
+		t.Fatalf("force command card actions = %v, want force confirm", cardButtonLabelsByAction(card))
+	}
+	if config.FindWorkspace(a.cfg, "drop") == nil {
+		t.Fatal("force command deleted the workspace before the card confirmation")
+	}
+}
+
+func TestWorkspaceDeleteCommandBlockedRepliesWithBlockedCard(t *testing.T) {
+	a, ff, _ := newTestApp(t)
+	a.cfg.Workspaces = []config.Workspace{
+		{ID: "default", Name: "Default", Cwd: t.TempDir(), ApprovalPolicy: "on-request", SandboxMode: "workspace-write"},
+		{ID: "drop", Name: "Drop", Cwd: t.TempDir(), ApprovalPolicy: "on-request", SandboxMode: "workspace-write"},
+	}
+	msg := &feishu.InboundMessage{ChatType: "p2p", ChatID: "chat-del-blocked", MessageID: "msg-del-blocked", UserID: "user-1"}
+	sessionKey := a.configView().makeSessionKey(msg)
+	if err := a.State().SaveSession(&conversation.Session{Key: sessionKey, ChatType: msg.ChatType, ChatID: msg.ChatID, WorkspaceID: "default"}); err != nil {
+		t.Fatalf("SaveSession() error = %v", err)
+	}
+	if err := a.State().SaveAgentBinding(&state.AgentBinding{
+		ID: defaultBindingID(a.FrontendID(), "group", "chat-bound-cmd"), FrontendID: a.FrontendID(), ChatType: "group", ChatID: "chat-bound-cmd",
+		WorkspaceID: "drop", Status: state.AgentBindingStatusActive.String(),
+	}); err != nil {
+		t.Fatalf("SaveAgentBinding() error = %v", err)
+	}
+
+	if err := a.bindings.WorkspaceConfiguration.CommandWorkspace(msg, []string{"delete", "drop"}, a.bindings.WorkspaceManagement); err != nil {
+		t.Fatalf("CommandWorkspace(delete drop) error = %v, want blocked card reply", err)
+	}
+	cards := ff.replyCardsSnapshot()
+	if len(cards) != 1 {
+		t.Fatalf("reply cards = %d, want 1 blocked card", len(cards))
+	}
+	if !cardHasActionForTest(cards[0], "workspace.delete.force.prompt") {
+		t.Fatalf("blocked command card actions = %v, want workspace.delete.force.prompt", cardButtonLabelsByAction(cards[0]))
+	}
+	if !cardHasActionForTest(cards[0], "workspace.delete.menu") {
+		t.Fatalf("blocked command card back action = %v, want workspace.delete.menu", cardButtonLabelsByAction(cards[0]))
+	}
+}
+
+func TestWorkspaceDeleteMenuHidesForceDeleteForLastWorkspace(t *testing.T) {
+	a, _, _ := newTestApp(t)
+	a.cfg.Workspaces = []config.Workspace{
+		{ID: "default", Name: "Default", Cwd: t.TempDir(), ApprovalPolicy: "on-request", SandboxMode: "workspace-write"},
+	}
+	msg := &feishu.InboundMessage{ChatType: "p2p", ChatID: "chat-single-ws", MessageID: "msg-single-ws", UserID: "user-1"}
+	sessionKey := a.configView().makeSessionKey(msg)
+	card, err := a.bindings.WorkspacePresentation.RenderWorkspaceDeleteMenuCard(sessionKey)
+	if err != nil {
+		t.Fatalf("RenderWorkspaceDeleteMenuCard() error = %v", err)
+	}
+	if cardHasActionForTest(card, "workspace.delete.force.prompt") {
+		t.Fatalf("delete menu unexpectedly offered force delete for sole workspace: %v", cardButtonLabelsByAction(card))
+	}
+	if body := cardMarkdownContent(t, card); !strings.Contains(body, "至少保留一个 workspace") {
+		t.Fatalf("single-workspace delete menu body = %q", body)
+	}
+}
+
+func TestGroupChatBlocksWorkspaceDeleteForceCardActions(t *testing.T) {
+	a, _, _ := newTestApp(t)
+	a.cfg.Workspaces = []config.Workspace{
+		{ID: "default", Name: "Default", Cwd: t.TempDir(), ApprovalPolicy: "on-request", SandboxMode: "workspace-write"},
+		{ID: "drop", Name: "Drop", Cwd: t.TempDir(), ApprovalPolicy: "on-request", SandboxMode: "workspace-write"},
+	}
+	msg := &feishu.InboundMessage{ChatType: "group", ChatID: "chat-grp-guard", MessageID: "msg-grp-guard", UserID: "user-1"}
+	sessionKey := a.configView().makeSessionKey(msg)
+	if err := a.State().SaveSession(&conversation.Session{Key: sessionKey, ChatType: "group", ChatID: msg.ChatID, WorkspaceID: "drop"}); err != nil {
+		t.Fatalf("SaveSession() error = %v", err)
+	}
+	for _, actionName := range []string{"workspace.delete.prompt", "workspace.delete.confirm", "workspace.delete.force.prompt", "workspace.delete.force.confirm"} {
+		resp, err := newCardActionService(a).dispatch(&feishu.CardAction{
+			ActionValue: map[string]any{"action": actionName, "session_key": sessionKey, "workspace_id": "drop"},
+			UserID:      "user-1",
+			ChatID:      msg.ChatID,
+		})
+		if err != nil {
+			t.Fatalf("dispatch(%s) error = %v", actionName, err)
+		}
+		if resp == nil || resp.Toast == nil || !strings.Contains(resp.Toast.Content, "群聊中不能删除") {
+			t.Fatalf("dispatch(%s) resp = %+v, want group delete warning toast", actionName, resp)
+		}
+	}
+	if config.FindWorkspace(a.cfg, "drop") == nil {
+		t.Fatal("group chat card action deleted local workspace")
+	}
+}
+
+func cardHasActionForTest(card map[string]any, action string) bool {
+	for _, button := range cardButtonsForTest(card) {
+		value, _ := button["value"].(map[string]any)
+		if value == nil {
+			behaviors, _ := button["behaviors"].([]map[string]any)
+			if len(behaviors) > 0 {
+				value, _ = behaviors[0]["value"].(map[string]any)
+			}
+		}
+		if got, _ := value["action"].(string); got == action {
+			return true
+		}
+	}
+	return false
 }

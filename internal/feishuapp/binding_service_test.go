@@ -139,6 +139,108 @@ func TestWorkspaceUnbindReturnsGroupToOnboarding(t *testing.T) {
 	}
 }
 
+func TestBotGroupRemovedUnbindsGroupWorkspace(t *testing.T) {
+	a, ff, _ := newTestApp(t)
+	a.frontendID = "bot-removed"
+	recomposeTestApp(a)
+	configureBotGroupEvents(testFeishuPolicyInputs(a))
+
+	msg := &feishu.InboundMessage{ChatType: "group", ChatID: "chat-removed", MessageID: "msg-removed", UserID: "user-1"}
+	sessionKey := a.configView().makeSessionKey(msg)
+	if err := a.State().SaveAgentBinding(&state.AgentBinding{
+		ID:              defaultBindingID(a.frontendID, "group", msg.ChatID),
+		FrontendID:      a.frontendID,
+		ChatType:        msg.ChatType,
+		ChatID:          msg.ChatID,
+		WorkspaceID:     "default",
+		Status:          state.AgentBindingStatusActive.String(),
+		PendingMessages: []*state.AgentBindingPendingMessage{{MessageID: "om-stale-pending"}},
+	}); err != nil {
+		t.Fatalf("SaveAgentBinding() error = %v", err)
+	}
+	if _, err := writeGroupPrimaryState(a.bindings.Primary, a.frontendID, "group", msg.ChatID, true, nil); err != nil {
+		t.Fatalf("writeGroupPrimaryState() error = %v", err)
+	}
+	if err := a.State().SaveSession(&conversation.Session{
+		Key:                     sessionKey,
+		ChatType:                msg.ChatType,
+		ChatID:                  msg.ChatID,
+		WorkspaceID:             "default",
+		ActiveThreadID:          "thread-removed",
+		ActiveThreadWorkspaceID: "default",
+	}); err != nil {
+		t.Fatalf("SaveSession() error = %v", err)
+	}
+	if ff.onBotRemoved == nil {
+		t.Fatal("configureBotGroupEvents() did not install the bot-removed handler")
+	}
+
+	ff.onBotRemoved(&feishu.BotGroupEvent{ChatID: msg.ChatID, ChatName: "removed group"})
+
+	binding := agentBindingForChat(a.State(), msg.ChatType, msg.ChatID)
+	if binding == nil || binding.Status != state.AgentBindingStatusPending.String() || binding.WorkspaceID != "" || len(binding.PendingMessages) != 0 {
+		t.Fatalf("binding after bot removal = %+v, want pending without workspace or stale pending messages", binding)
+	}
+	if groupPrimaryEnabled(a.bindings.Primary, a.frontendID, "group", msg.ChatID) {
+		t.Fatal("group primary remained enabled after bot removal")
+	}
+	sess := a.State().Session(sessionKey)
+	if sess == nil || sess.WorkspaceID != "" || sess.ActiveThreadID != "" || sess.ActiveThreadWorkspaceID != "" {
+		t.Fatalf("session after bot removal = %+v, want cleared workspace and thread", sess)
+	}
+	if config.FindWorkspace(a.cfg, "default") == nil {
+		t.Fatal("bot removal deleted the local workspace configuration")
+	}
+	if record := a.State().GroupAnnouncementBlock("group", msg.ChatID); record == nil || !record.BotAbsent {
+		t.Fatalf("announcement record after bot removal = %+v, want bot_absent", record)
+	}
+}
+
+// A bot can be removed while a turn is still running. The binding must still be
+// detached — otherwise it survives forever — but the active session keeps its
+// workspace snapshot so the running turn is not disturbed.
+func TestBotGroupRemovedWhileBusyOnlyDetachesBinding(t *testing.T) {
+	a, ff, _ := newTestApp(t)
+	a.frontendID = "bot-removed-busy"
+	recomposeTestApp(a)
+	configureBotGroupEvents(testFeishuPolicyInputs(a))
+
+	msg := &feishu.InboundMessage{ChatType: "group", ChatID: "chat-removed-busy", MessageID: "msg-removed-busy", UserID: "user-1"}
+	sessionKey := a.configView().makeSessionKey(msg)
+	if err := a.State().SaveAgentBinding(&state.AgentBinding{
+		ID:          defaultBindingID(a.frontendID, "group", msg.ChatID),
+		FrontendID:  a.frontendID,
+		ChatType:    msg.ChatType,
+		ChatID:      msg.ChatID,
+		WorkspaceID: "default",
+		Status:      state.AgentBindingStatusActive.String(),
+	}); err != nil {
+		t.Fatalf("SaveAgentBinding() error = %v", err)
+	}
+	if err := a.State().SaveSession(&conversation.Session{
+		Key:                     sessionKey,
+		ChatType:                msg.ChatType,
+		ChatID:                  msg.ChatID,
+		WorkspaceID:             "default",
+		ActiveThreadID:          "thread-busy",
+		ActiveThreadWorkspaceID: "default",
+		Status:                  conversation.SessionStatusTurnStarting.String(),
+	}); err != nil {
+		t.Fatalf("SaveSession() error = %v", err)
+	}
+
+	ff.onBotRemoved(&feishu.BotGroupEvent{ChatID: msg.ChatID})
+
+	binding := agentBindingForChat(a.State(), msg.ChatType, msg.ChatID)
+	if binding == nil || binding.Status != state.AgentBindingStatusPending.String() || binding.WorkspaceID != "" {
+		t.Fatalf("binding after busy bot removal = %+v, want pending without workspace", binding)
+	}
+	sess := a.State().Session(sessionKey)
+	if sess == nil || sess.WorkspaceID != "default" || sess.ActiveThreadID != "thread-busy" {
+		t.Fatalf("busy session after bot removal = %+v, want active workspace and thread preserved", sess)
+	}
+}
+
 func TestGroupPrimaryAutoInitializesFromBotCountAndManualOverride(t *testing.T) {
 	a, ffA, _ := newTestApp(t)
 	a.frontendID = "bot-a"
@@ -147,7 +249,7 @@ func TestGroupPrimaryAutoInitializesFromBotCountAndManualOverride(t *testing.T) 
 	ffA.groupBotCounts = map[string]int{"chat-primary": 1}
 	fb := &fakeFeishuClient{botOpenID: "bot-b-open", groupBotCounts: map[string]int{"chat-primary": 2}}
 	b := prepareTestApp(&Frontend{cfg: a.cfg, cfgPath: a.cfgPath, store: a.store, frontendID: "bot-b", feishu: appfeishuwrap.WrapFeishuClient(fb)})
-	configureGroupPrimaryEvents(testFeishuPolicyInputs(b))
+	configureBotGroupEvents(testFeishuPolicyInputs(b))
 
 	msgA := &feishu.InboundMessage{ChatType: "group", ChatID: "chat-primary", MessageID: "msg-a", UserID: "user-1"}
 	if err := a.bindings.BindingCommands.commandWorkspace(msgA, nil); err != nil {

@@ -191,7 +191,7 @@ func TestCommandWorkspaceDeleteRemovesConfigOnly(t *testing.T) {
 }
 
 func TestCommandWorkspaceDeleteRejectsCurrentWorkspace(t *testing.T) {
-	a, _, _ := newTestApp(t)
+	a, ff, _ := newTestApp(t)
 	altDir := filepath.Join(t.TempDir(), "alt-workspace")
 	if err := os.MkdirAll(altDir, 0o755); err != nil {
 		t.Fatalf("MkdirAll(altDir) error = %v", err)
@@ -204,12 +204,18 @@ func TestCommandWorkspaceDeleteRejectsCurrentWorkspace(t *testing.T) {
 		t.Fatalf("UpsertSession() error = %v", err)
 	}
 
-	err := a.bindings.WorkspaceConfiguration.CommandWorkspace(msg, []string{"delete", "alt"}, a.bindings.WorkspaceManagement)
-	if err == nil {
-		t.Fatal("expected deleting current workspace to fail")
+	if err := a.bindings.WorkspaceConfiguration.CommandWorkspace(msg, []string{"delete", "alt"}, a.bindings.WorkspaceManagement); err != nil {
+		t.Fatalf("CommandWorkspace(delete alt) error = %v, want blocked card reply", err)
 	}
-	if !strings.Contains(err.Error(), "不能删除当前 workspace") {
-		t.Fatalf("delete current workspace error = %v", err)
+	cards := ff.replyCardsSnapshot()
+	if len(cards) != 1 {
+		t.Fatalf("delete current workspace reply cards = %d, want 1 blocked card", len(cards))
+	}
+	if body := cardMarkdownContent(t, cards[0]); !strings.Contains(body, "不能删除当前 workspace") {
+		t.Fatalf("delete current workspace card body = %q", body)
+	}
+	if !cardHasActionForTest(cards[0], "workspace.delete.force.prompt") {
+		t.Fatalf("delete current workspace card actions = %v, want force prompt", cardButtonLabelsByAction(cards[0]))
 	}
 	if ws := config.FindWorkspace(a.cfg, "alt"); ws == nil {
 		t.Fatal("workspace alt should remain after rejected delete")

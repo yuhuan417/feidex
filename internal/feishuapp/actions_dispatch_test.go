@@ -242,6 +242,8 @@ func TestDispatchCardActionRoutesCommonBranches(t *testing.T) {
 		{ActionValue: map[string]any{"action": "workspace.clone.cancel", "request_id": "workspace-clone-1"}, UserID: "user-1", ChatID: "chat-1"},
 		{ActionValue: map[string]any{"action": "workspace.delete.menu", "session_key": "sess-1"}, UserID: "user-1", ChatID: "chat-1"},
 		{ActionValue: map[string]any{"action": "workspace.delete.prompt", "session_key": "sess-1", "workspace_id": "drop"}, UserID: "user-1", ChatID: "chat-1"},
+		{ActionValue: map[string]any{"action": "workspace.delete.force.prompt", "session_key": "sess-1", "workspace_id": "drop"}, UserID: "user-1", ChatID: "chat-1"},
+		{ActionValue: map[string]any{"action": "workspace.delete.force.confirm", "session_key": "sess-1", "workspace_id": "drop"}, UserID: "user-1", ChatID: "chat-1"},
 		{ActionValue: map[string]any{"action": "workspace.delete.confirm", "session_key": "sess-1", "workspace_id": "drop"}, UserID: "user-1", ChatID: "chat-1"},
 		{ActionValue: map[string]any{"action": "workspace.sandbox.menu", "session_key": "sess-1"}, UserID: "user-1", ChatID: "chat-1"},
 		{ActionValue: map[string]any{"action": "workspace.policy.menu", "session_key": "sess-1"}, UserID: "user-1", ChatID: "chat-1"},

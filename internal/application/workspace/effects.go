@@ -21,11 +21,17 @@ type EffectService struct {
 	Runtime       EffectRuntime
 	Conversations ThreadBinder
 	Context       func() context.Context
+	RefreshGroup  func(string)
 }
 
 func (s EffectService) Apply(effects LifecycleEffects) {
 	for _, key := range effects.ClearLiveThreads {
 		s.Runtime.ClearLive(key)
+	}
+	if s.RefreshGroup != nil {
+		for _, chatID := range effects.DetachedGroupChats {
+			s.RefreshGroup(chatID)
+		}
 	}
 	if effects.Binding != nil {
 		s.Replay(effects.Binding)

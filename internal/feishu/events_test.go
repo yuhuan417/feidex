@@ -1,8 +1,12 @@
 package feishu
 
 import (
+	"context"
 	"reflect"
 	"testing"
+	"time"
+
+	"feidex/internal/config"
 )
 
 func TestRequiredEventTypesMatchRegistrations(t *testing.T) {
@@ -11,6 +15,8 @@ func TestRequiredEventTypesMatchRegistrations(t *testing.T) {
 		"im.message.recalled_v1",
 		"im.message.reaction.created_v1",
 		"im.chat.member.bot.added_v1",
+		"im.chat.member.bot.deleted_v1",
+		"im.chat.disbanded_v1",
 	}
 	got := RequiredEventTypes()
 	if !reflect.DeepEqual(got, want) {
@@ -72,5 +78,40 @@ func TestChannelHandledEventsStaySubscribed(t *testing.T) {
 		if reg.viaChannel && !required[reg.eventType] {
 			t.Fatalf("viaChannel event %q dropped from the subscription list; the platform would unsubscribe it", reg.eventType)
 		}
+	}
+}
+
+// The bot-removed subscription must actually reach the app handler: losing the
+// dispatcher wiring would leave the event subscribed but the group binding
+// stale forever, which is exactly the bug this path exists to prevent.
+func TestBotGroupDeletedEventReachesRemovedHandler(t *testing.T) {
+	a := New(config.FeishuConfig{})
+	got := make(chan *BotGroupEvent, 1)
+	a.SetBotGroupRemovedHandler(func(event *BotGroupEvent) { got <- event })
+
+	payload := []byte(`{"schema":"2.0","header":{"event_id":"evt-1","event_type":"im.chat.member.bot.deleted_v1","create_time":"1700000000000","token":"","app_id":"cli_test","tenant_key":"tnt","ts":"1700000000000"},"event":{"chat_id":"oc_removed","name":"Removed Group"}}`)
+	if _, err := a.buildEventDispatcher().Do(context.Background(), payload); err != nil {
+		t.Fatalf("dispatch bot.deleted error = %v", err)
+	}
+	select {
+	case event := <-got:
+		if event.ChatID != "oc_removed" || event.ChatName != "Removed Group" {
+			t.Fatalf("removed event = %+v, want chat ids", event)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("bot-removed handler was not invoked")
+	}
+
+	disbandedPayload := []byte(`{"schema":"2.0","header":{"event_id":"evt-2","event_type":"im.chat.disbanded_v1","create_time":"1700000000000","token":"","app_id":"cli_test","tenant_key":"tnt","ts":"1700000000000"},"event":{"chat_id":"oc_disbanded","name":"Disbanded Group"}}`)
+	if _, err := a.buildEventDispatcher().Do(context.Background(), disbandedPayload); err != nil {
+		t.Fatalf("dispatch chat.disbanded error = %v", err)
+	}
+	select {
+	case event := <-got:
+		if event.ChatID != "oc_disbanded" || event.ChatName != "Disbanded Group" {
+			t.Fatalf("disbanded event = %+v, want chat ids", event)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("disbanded handler was not invoked")
 	}
 }

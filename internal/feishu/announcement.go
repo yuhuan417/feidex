@@ -85,10 +85,10 @@ func IsAnnouncementRateLimit(err error) bool {
 }
 
 // IsAnnouncementBotAbsent reports whether err says the app is no longer a
-// member of the chat. This project has no handler for the bot being removed
-// from a group, so a chat the bot has left stays in state forever; without this
-// check every process start retries the announcement of a chat it cannot reach,
-// logging a warning and spending quota on a rate-limited endpoint.
+// member of the chat. The bot-removed event normally marks the chat absent so
+// later refreshes stop; this check remains the fallback for a missed or
+// unsubscribed event, so one failed refresh does not repeat on every process
+// start and spend quota on a rate-limited endpoint.
 //
 // Callers should stop refreshing that chat until the bot is added back.
 func IsAnnouncementBotAbsent(err error) bool {

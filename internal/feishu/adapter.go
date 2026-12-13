@@ -72,6 +72,9 @@ type CardAction struct {
 	Checked     bool
 }
 
+// BotGroupEvent is a bot membership fact for a group chat. The same shape is
+// used for the bot being added to and removed from the chat; the handler that
+// receives it decides the meaning.
 type BotGroupEvent struct {
 	ChatID   string
 	ChatName string
@@ -104,6 +107,7 @@ type Adapter struct {
 	onMessage    func(*InboundMessage)
 	onCardAction func(*CardAction) (*callback.CardActionTriggerResponse, error)
 	onBotAdded   func(*BotGroupEvent)
+	onBotRemoved func(*BotGroupEvent)
 	onRecall     func(*MessageRecall)
 	onReaction   func(*MessageReaction)
 
@@ -253,6 +257,16 @@ func (a *Adapter) SetBotGroupAddedHandler(handler func(*BotGroupEvent)) {
 		return
 	}
 	a.onBotAdded = handler
+}
+
+// SetBotGroupRemovedHandler installs the handler for the app bot being removed
+// from a group chat. The handler owns any binding/config cleanup; the adapter
+// only converts the SDK event.
+func (a *Adapter) SetBotGroupRemovedHandler(handler func(*BotGroupEvent)) {
+	if a == nil {
+		return
+	}
+	a.onBotRemoved = handler
 }
 
 func (a *Adapter) Start(ctx context.Context) error {
@@ -1171,6 +1185,42 @@ func groupPolicyRootMessageID(messageID, rootMessageID, parentMessageID string) 
 		return ""
 	}
 	return rootMessageID
+}
+
+// convertBotGroupRemoved projects the SDK bot-removed event into the stable
+// transport-neutral shape the app layer receives. A payload without a chat id
+// is not actionable and is dropped.
+func (a *Adapter) convertBotGroupRemoved(event *larkim.P2ChatMemberBotDeletedV1) *BotGroupEvent {
+	if event == nil || event.Event == nil || event.Event.ChatId == nil {
+		return nil
+	}
+	chatID := strings.TrimSpace(*event.Event.ChatId)
+	if chatID == "" {
+		return nil
+	}
+	chatName := ""
+	if event.Event.Name != nil {
+		chatName = strings.TrimSpace(*event.Event.Name)
+	}
+	return &BotGroupEvent{ChatID: chatID, ChatName: chatName}
+}
+
+// convertChatDisbanded projects the SDK group-disbanded event into the same
+// BotGroupEvent shape so disbanded groups clean up their workspace binding and
+// announcement membership identically to bot removal.
+func (a *Adapter) convertChatDisbanded(event *larkim.P2ChatDisbandedV1) *BotGroupEvent {
+	if event == nil || event.Event == nil || event.Event.ChatId == nil {
+		return nil
+	}
+	chatID := strings.TrimSpace(*event.Event.ChatId)
+	if chatID == "" {
+		return nil
+	}
+	chatName := ""
+	if event.Event.Name != nil {
+		chatName = strings.TrimSpace(*event.Event.Name)
+	}
+	return &BotGroupEvent{ChatID: chatID, ChatName: chatName}
 }
 
 func (a *Adapter) convertMessageRecall(event *larkim.P2MessageRecalledV1) *MessageRecall {

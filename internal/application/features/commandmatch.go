@@ -238,7 +238,8 @@ func MatchWorkspaceCommand(fields []string) bool {
 		}
 		return len(fields) == 2
 	case "delete":
-		return len(fields) == 2 || len(fields) == 3
+		_, _, err := appworkspace.ParseDeleteArgs(fields[2:])
+		return err == nil
 	case "sandbox", "policy", "permissions", "multiagent":
 		return len(fields) == 2 || len(fields) == 3
 	case "clone":
@@ -268,7 +269,8 @@ func MatchClaudeWorkspaceCommand(fields []string) bool {
 		}
 		return len(fields) == 2
 	case "delete":
-		return len(fields) == 2 || len(fields) == 3
+		_, _, err := appworkspace.ParseDeleteArgs(fields[2:])
+		return err == nil
 	case "clone":
 		if len(fields) == 2 {
 			return true

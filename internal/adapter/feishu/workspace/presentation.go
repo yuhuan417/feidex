@@ -69,6 +69,12 @@ func (p *Presentation) RenderWorkspaceDeleteConfirmCard(key, id string) (map[str
 	}
 	return p.RenderService.RenderWorkspaceDeleteConfirmCard(key, *ws)
 }
+func (p *Presentation) RenderWorkspaceDeleteBlockedCard(key, id, reason string) map[string]any {
+	return p.RenderService.RenderWorkspaceDeleteBlockedCard(key, id, reason)
+}
+func (p *Presentation) RenderWorkspaceDeleteForceConfirmCard(key string, impact workspaceapp.DeletionImpact) map[string]any {
+	return p.RenderService.RenderWorkspaceDeleteForceConfirmCard(key, impact)
+}
 func (p *Presentation) settings(key string, setting workspaceapp.Setting) (map[string]any, error) {
 	view, err := p.Views.Settings(key, setting)
 	if err != nil {

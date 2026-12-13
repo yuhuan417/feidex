@@ -73,6 +73,38 @@ func eventRegistrations() []eventRegistration {
 			eventType:  "im.chat.member.bot.added_v1",
 			viaChannel: true,
 		},
+		{
+			eventType: "im.chat.member.bot.deleted_v1",
+			// channel has no bot-removed callback, so this one stays ours.
+			// It is the only signal that the bot left a group; the app layer
+			// uses it to drop that group's current-Bot workspace binding.
+			register: func(a *Adapter, d *dispatcher.EventDispatcher) {
+				d.OnP2ChatMemberBotDeletedV1(func(_ context.Context, event *larkim.P2ChatMemberBotDeletedV1) error {
+					if a.onBotRemoved != nil {
+						if removed := a.convertBotGroupRemoved(event); removed != nil {
+							go a.onBotRemoved(removed)
+						}
+					}
+					return nil
+				})
+			},
+		},
+		{
+			eventType: "im.chat.disbanded_v1",
+			// Disbanding a group does not always emit bot.deleted_v1; handle it
+			// through the same removal handler so orphaned group bindings and
+			// announcement blocks are cleaned up immediately.
+			register: func(a *Adapter, d *dispatcher.EventDispatcher) {
+				d.OnP2ChatDisbandedV1(func(_ context.Context, event *larkim.P2ChatDisbandedV1) error {
+					if a.onBotRemoved != nil {
+						if removed := a.convertChatDisbanded(event); removed != nil {
+							go a.onBotRemoved(removed)
+						}
+					}
+					return nil
+				})
+			},
+		},
 	}
 }
 

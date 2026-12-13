@@ -178,6 +178,8 @@ session = frontend + chat
 
 Conversation 处于 onboarding pending 状态时，当前 Bot 应处理的普通消息必须按到达顺序进入 pending queue，并展示当前工作区配置卡；只有工作区配置成功并能解析出本机 workspace 后，才按原始 message id、root message id、user、文本和附件元数据顺序重放这些输入。不得只保留最后一条消息。
 
+机器人被移出群或群被解散时，Feishu 的 `im.chat.member.bot.deleted_v1` / `im.chat.disbanded_v1` 事件会清理该 frontend 在该群的 `ConversationBinding.workspace`、pending onboarding 队列并重置主 Bot 状态，使该群回到 onboarding pending 状态；本机 workspace 配置和目录不受影响。若此时仍有运行中的 turn，仅解除 binding，保留该 turn 的 workspace 快照，不打断执行。重新进群后必须重新选择 workspace。
+
 ### 3.3 Group message routing
 
 当前群消息路由规则：

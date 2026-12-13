@@ -594,9 +594,9 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 	})
 	actors, replayRunner := feishuapp.BindingReplayPorts(scope.RuntimeOwner.SessionActors, scope.RuntimeOwner)
 	bindings.BindingReplay = runtime.BindingReplay{Service: bindings.BindingPending, Runner: replayRunner, Actors: actors}
-	bindings.WorkspaceEffects = workspaceapp.EffectService{Lifecycle: bindings.WorkspaceCreation.Lifecycle, Runtime: feishuapp.WorkspaceEffectRuntime(&scope.RuntimeOwner.Lifecycle, asyncRunner, scope.RuntimeOwner.SessionActors, scope.RuntimeOwner.LiveThreads, bindings.BindingReplay), Conversations: bindings.Conversations, Context: frontend.Context}
+	bindings.WorkspaceEffects = workspaceapp.EffectService{Lifecycle: bindings.WorkspaceCreation.Lifecycle, Runtime: feishuapp.WorkspaceEffectRuntime(&scope.RuntimeOwner.Lifecycle, asyncRunner, scope.RuntimeOwner.SessionActors, scope.RuntimeOwner.LiveThreads, bindings.BindingReplay), Conversations: bindings.Conversations, Context: frontend.Context, RefreshGroup: scope.RuntimeOwner.Announcements.Schedule}
 	bindings.WorkspaceWorkflow.Effects = bindings.WorkspaceEffects
-	bindings.GroupWorkspaces = workspaceapp.GroupService{Frontend: identity.FrontendID(frontend.FrontendID()), Repository: frontend.State(), Creation: bindings.WorkspaceCreation, Planning: bindings.WorkspacePlanning, Effects: bindings.WorkspaceEffects}
+	bindings.GroupWorkspaces = workspaceapp.GroupService{Frontend: identity.FrontendID(frontend.FrontendID()), Repository: frontend.State(), Bindings: frontend.State(), Creation: bindings.WorkspaceCreation, Planning: bindings.WorkspacePlanning, Effects: bindings.WorkspaceEffects}
 	bindings.BindingCommands = feishuapp.BuildBindingCommands(feishuapp.BindingCommandInputs{
 		Scope: bindingScope, Config: frontend.Config(), ConfigMu: frontend.ConfigMu(), State: frontend.State(),
 		FrontendID: frontend.FrontendID(), ConfiguredBackend: feishuapp.ConfiguredBackendBuilder(frontend.Config(), frontend.ConfigMu(), scope.RuntimeOwner.Backend, frontend.FrontendID(), frontendConfigIndex),
@@ -924,8 +924,9 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 	}
 	feishuapp.InstallFeishuPolicies(feishuapp.FeishuPolicyInputs{
 		Client: feishuClient, GroupMessages: bindings.GroupMessages, Context: frontend.Context,
-		PrimaryInitialization: bindings.PrimaryInitialization, FrontendID: frontend.FrontendID(),
+		Primary: bindings.Primary, PrimaryInitialization: bindings.PrimaryInitialization, FrontendID: frontend.FrontendID(),
 		Announcements: bindings.Announcements, AnnouncementRefresh: scope.RuntimeOwner.Announcements,
+		GroupWorkspaces: bindings.GroupWorkspaces, SessionActors: scope.RuntimeOwner.SessionActors,
 	})
 	transport, ok := scope.FeishuTransport.(app.HandlerSet)
 	if !ok {

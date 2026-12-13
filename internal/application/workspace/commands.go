@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const CommandUsage = "/workspace | /workspace list | /workspace new | /workspace new worktree [BRANCH] [ID] | /workspace clone GIT_URL [ID] [--parent DIR] | /workspace use ID | /workspace delete [ID] | /workspace sandbox [MODE] | /workspace policy [POLICY]"
+const CommandUsage = "/workspace | /workspace list | /workspace new | /workspace new worktree [BRANCH] [ID] | /workspace clone GIT_URL [ID] [--parent DIR] | /workspace use ID | /workspace delete [ID] | /workspace delete --force ID | /workspace sandbox [MODE] | /workspace policy [POLICY]"
 
 func ParseCloneArgs(args []string) (repoURL, workspaceID, parentDir string, err error) {
 	if len(args) < 2 || strings.TrimSpace(args[0]) != "clone" {
@@ -39,6 +39,36 @@ func ParseCloneArgs(args []string) (repoURL, workspaceID, parentDir string, err 
 	default:
 		return "", "", "", fmt.Errorf("usage: %s", CommandUsage)
 	}
+}
+
+// ParseDeleteArgs parses the arguments after "/workspace delete". An empty
+// argument list means "open the delete menu"; --force may appear before or
+// after the workspace id.
+func ParseDeleteArgs(args []string) (workspaceID string, force bool, err error) {
+	if len(args) == 0 {
+		return "", false, nil
+	}
+	for _, raw := range args {
+		arg := strings.TrimSpace(raw)
+		if arg == "" {
+			return "", false, fmt.Errorf("usage: %s", CommandUsage)
+		}
+		if strings.EqualFold(arg, "--force") {
+			if force {
+				return "", false, fmt.Errorf("usage: %s", CommandUsage)
+			}
+			force = true
+			continue
+		}
+		if workspaceID != "" {
+			return "", false, fmt.Errorf("usage: %s", CommandUsage)
+		}
+		workspaceID = arg
+	}
+	if workspaceID == "" {
+		return "", false, fmt.Errorf("usage: %s", CommandUsage)
+	}
+	return workspaceID, force, nil
 }
 
 func ParseWorktreeArgs(args []string) (branchName, workspaceID string, err error) {
@@ -87,8 +117,22 @@ func (w Workflow) ValidateDeletion(key, id string) error {
 	return w.Creation.Lifecycle.ValidateDeletion(key, id)
 }
 
+func (w Workflow) DeletionImpact(id string) (DeletionImpact, error) {
+	return w.Creation.Lifecycle.DeletionImpact(id)
+}
+
 func (w Workflow) Delete(key, id string) error {
 	effects, err := w.Creation.Lifecycle.Delete(key, id)
+	if err == nil {
+		w.Effects.Apply(effects)
+	}
+	return err
+}
+
+// ForceDelete removes a workspace and every reference to it, including group
+// bindings and running-session associations. It never deletes the directory.
+func (w Workflow) ForceDelete(key, id string) error {
+	effects, err := w.Creation.Lifecycle.ForceDelete(key, id)
 	if err == nil {
 		w.Effects.Apply(effects)
 	}

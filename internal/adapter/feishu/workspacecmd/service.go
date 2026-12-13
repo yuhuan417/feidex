@@ -5,6 +5,7 @@ package workspacecmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"feidex/internal/domain/conversation"
 	"feidex/internal/domain/identity"
 	frontendclients "feidex/internal/runtime"
@@ -43,6 +44,8 @@ type (
 	CloneTracker                = runtimeworkspace.CloneTracker
 	ThreadBinding               = appworkspace.ThreadBinding
 	PathPickerPayload           = appworkspace.PathPickerPayload
+	DeletionBlockedError        = appworkspace.DeletionBlockedError
+	DeletionImpact              = appworkspace.DeletionImpact
 )
 
 // Constants from the workspace sub-package.
@@ -359,6 +362,8 @@ type ConfigRenderDeps struct {
 	RenderMultiAgentMenuCard      RenderWorkspaceMultiAgentMenuCardFn
 	RenderDeleteMenuCard          RenderWorkspaceDeleteMenuCardFn
 	RenderDeleteConfirmCard       RenderWorkspaceDeleteConfirmCardFn
+	RenderDeleteBlockedCard       func(sessionKey, workspaceID, reason string) map[string]any
+	RenderDeleteForceConfirmCard  func(sessionKey string, impact DeletionImpact) map[string]any
 	RenderCloneSwitchExistingCard func(sessionKey, workspaceID, targetDir string) map[string]any
 }
 
@@ -422,24 +427,35 @@ type ConfigService struct {
 // callbacks. It carries only the workflow and presentation capabilities those
 // actions need.
 type WorkspaceDeleteActions struct {
-	workflow                *appworkspace.Workflow
-	renderDeleteMenuCard    func(string) (map[string]any, error)
-	renderDeleteConfirmCard func(string, string) (map[string]any, error)
-	renderWorkspaceMenuCard func(string) map[string]any
+	workflow                     *appworkspace.Workflow
+	renderDeleteMenuCard         func(string) (map[string]any, error)
+	renderDeleteConfirmCard      func(string, string) (map[string]any, error)
+	renderDeleteBlockedCard      func(string, string, string) map[string]any
+	renderDeleteForceConfirmCard func(string, DeletionImpact) map[string]any
+	renderWorkspaceMenuCard      func(string) map[string]any
 }
 
 func (s ConfigService) WorkspaceDeleteActions() WorkspaceDeleteActions {
 	return WorkspaceDeleteActions{
-		workflow:                s.Deps.Workflow,
-		renderDeleteMenuCard:    s.deps.Render.RenderDeleteMenuCard,
-		renderDeleteConfirmCard: s.deps.Render.RenderDeleteConfirmCard,
-		renderWorkspaceMenuCard: s.deps.Render.RenderMenuCard,
+		workflow:                     s.Deps.Workflow,
+		renderDeleteMenuCard:         s.deps.Render.RenderDeleteMenuCard,
+		renderDeleteConfirmCard:      s.deps.Render.RenderDeleteConfirmCard,
+		renderDeleteBlockedCard:      s.deps.Render.RenderDeleteBlockedCard,
+		renderDeleteForceConfirmCard: s.deps.Render.RenderDeleteForceConfirmCard,
+		renderWorkspaceMenuCard:      s.deps.Render.RenderMenuCard,
 	}
 }
 
 func (s WorkspaceDeleteActions) CompleteWorkspaceDeletePrompt(action *feishu.CardAction, sessionKey, workspaceID string) (*callback.CardActionTriggerResponse, error) {
 	workspaceID = firstNonEmpty(strings.TrimSpace(workspaceID), strings.TrimSpace(action.Option))
 	if err := s.workflow.ValidateDeletion(sessionKey, workspaceID); err != nil {
+		var blocked *DeletionBlockedError
+		if errors.As(err, &blocked) && s.renderDeleteBlockedCard != nil {
+			return &callback.CardActionTriggerResponse{
+				Toast: &callback.Toast{Type: "warning", Content: err.Error()},
+				Card:  rawCard(s.renderDeleteBlockedCard(sessionKey, workspaceID, err.Error())),
+			}, nil
+		}
 		card, renderErr := s.renderDeleteMenuCard(sessionKey)
 		if renderErr != nil {
 			return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "warning", Content: err.Error()}}, nil
@@ -459,8 +475,9 @@ func (s WorkspaceDeleteActions) CompleteWorkspaceDeletePrompt(action *feishu.Car
 	}, nil
 }
 
-func (s WorkspaceDeleteActions) CompleteWorkspaceDeleteConfirm(sessionKey, workspaceID string) (*callback.CardActionTriggerResponse, error) {
-	if err := s.workflow.Delete(sessionKey, workspaceID); err != nil {
+func (s WorkspaceDeleteActions) CompleteWorkspaceDeleteForcePrompt(sessionKey, workspaceID string) (*callback.CardActionTriggerResponse, error) {
+	impact, err := s.workflow.DeletionImpact(workspaceID)
+	if err != nil {
 		card, renderErr := s.renderDeleteMenuCard(sessionKey)
 		if renderErr != nil {
 			return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "warning", Content: err.Error()}}, nil
@@ -470,10 +487,45 @@ func (s WorkspaceDeleteActions) CompleteWorkspaceDeleteConfirm(sessionKey, works
 			Card:  rawCard(card),
 		}, nil
 	}
+	if s.renderDeleteForceConfirmCard == nil {
+		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "warning", Content: "强制删除确认卡片不可用"}}, nil
+	}
+	return &callback.CardActionTriggerResponse{
+		Toast: &callback.Toast{Type: "warning", Content: "强制删除会清理所有引用，且只删除配置不删除目录"},
+		Card:  rawCard(s.renderDeleteForceConfirmCard(sessionKey, impact)),
+	}, nil
+}
+
+func (s WorkspaceDeleteActions) CompleteWorkspaceDeleteConfirm(sessionKey, workspaceID string) (*callback.CardActionTriggerResponse, error) {
+	if err := s.workflow.Delete(sessionKey, workspaceID); err != nil {
+		return s.deleteFailureResponse(sessionKey, err), nil
+	}
+	return s.deleteSuccessResponse(sessionKey, workspaceID), nil
+}
+
+func (s WorkspaceDeleteActions) CompleteWorkspaceDeleteForceConfirm(sessionKey, workspaceID string) (*callback.CardActionTriggerResponse, error) {
+	if err := s.workflow.ForceDelete(sessionKey, workspaceID); err != nil {
+		return s.deleteFailureResponse(sessionKey, err), nil
+	}
+	return s.deleteSuccessResponse(sessionKey, workspaceID), nil
+}
+
+func (s WorkspaceDeleteActions) deleteFailureResponse(sessionKey string, err error) *callback.CardActionTriggerResponse {
+	card, renderErr := s.renderDeleteMenuCard(sessionKey)
+	if renderErr != nil {
+		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "warning", Content: err.Error()}}
+	}
+	return &callback.CardActionTriggerResponse{
+		Toast: &callback.Toast{Type: "warning", Content: err.Error()},
+		Card:  rawCard(card),
+	}
+}
+
+func (s WorkspaceDeleteActions) deleteSuccessResponse(sessionKey, workspaceID string) *callback.CardActionTriggerResponse {
 	return &callback.CardActionTriggerResponse{
 		Toast: &callback.Toast{Type: "success", Content: "已删除工作区 " + strings.TrimSpace(workspaceID)},
 		Card:  rawCard(s.renderWorkspaceMenuCard(sessionKey)),
-	}, nil
+	}
 }
 
 // NewConfigService creates a new ConfigService.

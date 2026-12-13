@@ -9,6 +9,7 @@ import (
 	statejson "feidex/internal/adapter/storage/json"
 	"feidex/internal/application/announcement"
 	approuting "feidex/internal/application/routing"
+	workspaceapp "feidex/internal/application/workspace"
 	"feidex/internal/domain/identity"
 	domainrouting "feidex/internal/domain/routing"
 	"feidex/internal/feishu"
@@ -18,6 +19,10 @@ import (
 
 type botGroupAddedConfigurer interface {
 	SetBotGroupAddedHandler(func(*feishu.BotGroupEvent))
+}
+
+type botGroupRemovedConfigurer interface {
+	SetBotGroupRemovedHandler(func(*feishu.BotGroupEvent))
 }
 
 type botOpenIDProvider interface {
@@ -36,23 +41,29 @@ type FeishuPolicyInputs struct {
 	Client                FeishuClient
 	GroupMessages         approuting.GroupMessages
 	Context               func() context.Context
+	Primary               approuting.Service
 	PrimaryInitialization approuting.InitializationService
 	FrontendID            string
 	Announcements         announcement.Service
 	AnnouncementRefresh   *frontendruntime.CoalescedRefresh
+	GroupWorkspaces       workspaceapp.GroupService
+	SessionActors         *frontendruntime.SessionActors
 }
 
-func configureGroupPrimaryEvents(inputs FeishuPolicyInputs) {
+func configureBotGroupEvents(inputs FeishuPolicyInputs) {
 	if inputs.Client == nil {
 		return
 	}
-	configurer, ok := inputs.Client.(botGroupAddedConfigurer)
-	if !ok {
-		return
+	if configurer, ok := inputs.Client.(botGroupAddedConfigurer); ok {
+		configurer.SetBotGroupAddedHandler(func(event *feishu.BotGroupEvent) {
+			handleBotGroupAdded(inputs, event)
+		})
 	}
-	configurer.SetBotGroupAddedHandler(func(event *feishu.BotGroupEvent) {
-		handleBotGroupAdded(inputs, event)
-	})
+	if configurer, ok := inputs.Client.(botGroupRemovedConfigurer); ok {
+		configurer.SetBotGroupRemovedHandler(func(event *feishu.BotGroupEvent) {
+			handleBotGroupRemoved(inputs, event)
+		})
+	}
 }
 
 func handleBotGroupAdded(inputs FeishuPolicyInputs, event *feishu.BotGroupEvent) {
@@ -74,6 +85,49 @@ func handleBotGroupAdded(inputs FeishuPolicyInputs, event *feishu.BotGroupEvent)
 	// mark; otherwise its announcement would stay disabled forever.
 	clearGroupAnnouncementBotAbsent(inputs.Announcements, chatID)
 	scheduleGroupAnnouncementStatusRefresh(inputs.AnnouncementRefresh, chatID)
+}
+
+// handleBotGroupRemoved reacts to the authoritative signals that this Bot is
+// no longer a member of a group (bot removed or group disbanded). The group's
+// workspace binding and pending onboarding queue are detached so a stale
+// association cannot survive a later re-add, primary state is cleared if it
+// was enabled, and the announcement record is marked absent so status refreshes
+// stop retrying an unreachable chat. Local workspace definitions are never
+// touched here.
+func handleBotGroupRemoved(inputs FeishuPolicyInputs, event *feishu.BotGroupEvent) {
+	if event == nil {
+		return
+	}
+	chatID := strings.TrimSpace(event.ChatID)
+	if chatID == "" {
+		return
+	}
+	sessionKey := identity.CanonicalSessionKey(strings.TrimSpace(inputs.FrontendID), "feishu:chat:"+chatID)
+	runSessionOnActor(inputs.SessionActors, sessionKey, func() {
+		if err := inputs.GroupWorkspaces.UnbindRemovedBot(chatID); err != nil {
+			slog.Warn("group workspace unbind failed after bot removed",
+				"frontend_id", strings.TrimSpace(inputs.FrontendID),
+				"chat_id", chatID,
+				"error", err,
+			)
+		}
+		if inputs.Primary.Repository != nil {
+			if enabled, err := inputs.Primary.IsPrimary(inputs.FrontendID, "group", chatID); err == nil && enabled {
+				if _, err := inputs.Primary.SetPrimary(approuting.ChangePrimary{
+					Frontend: identity.FrontendID(inputs.FrontendID),
+					Chat:     identity.ChatRef{Type: identity.ChatType("group"), ID: chatID},
+					Enabled:  false,
+				}); err != nil {
+					slog.Warn("group primary reset failed after bot removed",
+						"frontend_id", strings.TrimSpace(inputs.FrontendID),
+						"chat_id", chatID,
+						"error", err,
+					)
+				}
+			}
+		}
+		markGroupAnnouncementBotAbsent(inputs.Announcements, chatID)
+	})
 }
 
 func initializeGroupPrimary(ctx context.Context, initializer approuting.InitializationService, frontendID string, client FeishuClient, chatType, chatID string) (*state.GroupPrimary, error) {

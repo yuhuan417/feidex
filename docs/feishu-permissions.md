@@ -1,6 +1,6 @@
 # 飞书权限与事件订阅清单
 
-> 更新时间:2026-09-30
+> 更新时间:2026-12-13
 >
 > 适用范围:Feidex 当前代码中所有调用飞书 API、处理飞书事件的功能点(`internal/feishu`、`internal/app`)。
 >
@@ -64,6 +64,8 @@
 | --- | --- | --- | --- |
 | 群信息(群名等) | `GET /im/v1/chats/:chat_id` | `im:chat:readonly` 或 `im:chat:read` 或 `im:chat` | |
 | 机器人进群注册(onboarding 卡片) | `im.chat.member.bot.added_v1` | 无 scope,需订阅事件 | 群工作区引导卡片 |
+| 机器人被移出群自动清理 | `im.chat.member.bot.deleted_v1` | 无 scope,需订阅事件 | 自动解除该群当前 Bot 的 workspace 绑定、重置主 Bot 状态并停止该群公告刷新 |
+| 群解散自动清理 | `im.chat.disbanded_v1` | 无 scope,需订阅事件 | 群解散时走同一自动清理路径,解除该群当前 Bot 的 workspace 绑定并停止公告刷新 |
 | 群公告状态区(多 Bot 状态) | docx chat announcement block list / create / batch update | `im:chat.announcement:read` + `im:chat.announcement:write_only` | 读取用 read,写入用 write_only;注意频控 99991400 |
 
 ### 2.3 本地文件链接(云空间)
@@ -97,6 +99,8 @@
 | `im.message.reaction.created_v1` | 👎 取消排队 / 丢弃暂存输入 | `OnP2MessageReactionCreatedV1` → `HandleFeishuReaction` | **必需**(要取消排队) |
 | `card.action.trigger`(回调) | 卡片按钮/表单交互 | `OnP2CardActionTrigger` → `HandleCardAction` | **必需** |
 | `im.chat.member.bot.added_v1` | 机器人进群 onboarding 卡片 | `OnP2ChatMemberBotAddedV1` → `SetBotGroupAddedHandler` | 群聊 onboarding 依赖 |
+| `im.chat.member.bot.deleted_v1` | 机器人被移出群,自动解除该群当前 Bot 的 workspace 绑定并停止公告刷新 | `OnP2ChatMemberBotDeletedV1` → `SetBotGroupRemovedHandler` | 群工作区自动清理依赖 |
+| `im.chat.disbanded_v1` | 群被解散,自动解除该群当前 Bot 的 workspace 绑定并停止公告刷新 | `OnP2ChatDisbandedV1` → `SetBotGroupRemovedHandler` | 群工作区自动清理依赖 |
 | `im.message.recalled_v1` | 撤回取消排队、清理撤回的暂存图片 | `OnP2MessageRecalledV1` → `HandleFeishuRecall` | 可选(要用才订阅) |
 
 ## 四、新建应用的最小权限集
@@ -115,7 +119,7 @@
 | 功能 | 追加配置 |
 | --- | --- |
 | 群聊接收全部消息(非 @) | `im:message.group_msg`(敏感) |
-| 群 onboarding / 群公告状态区 | 事件 `im.chat.member.bot.added_v1`;权限 `im:chat.announcement:read` + `im:chat.announcement:write_only` |
+| 群 onboarding / 群公告状态区 | 事件 `im.chat.member.bot.added_v1` + `im.chat.member.bot.deleted_v1` + `im.chat.disbanded_v1`;权限 `im:chat.announcement:read` + `im:chat.announcement:write_only` |
 | 本地文件链接(云空间) | `drive:drive`、`drive:drive.metadata:readonly`、`docs:permission.member:create` |
 | 加急提醒 | `im:message.urgent` |
 | 撤回取消排队 | 事件 `im.message.recalled_v1` |

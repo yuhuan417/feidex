@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -45,7 +46,7 @@ func (r WorkspaceLifecycleRepository) Commit(change workspaceapp.LifecycleChange
 	for _, profile := range change.Expected.Profiles {
 		expected.Profiles[profile.ID] = profile
 	}
-	mutation := state.WorkspaceMutation{Expected: expected, Binding: change.Binding, Profiles: change.Profiles}
+	mutation := state.WorkspaceMutation{Expected: expected, Bindings: change.Bindings, Profiles: change.Profiles}
 	for _, sess := range change.Sessions {
 		cp := conversation.CloneSession(sess)
 		if change.DeleteWorkspace == "" && !strings.Contains(cp.Key, ":workspace") {
@@ -59,7 +60,7 @@ func (r WorkspaceLifecycleRepository) Commit(change workspaceapp.LifecycleChange
 		mutation.Sessions = append(mutation.Sessions, cp)
 	}
 	if change.DeleteWorkspace == "" {
-		return r.Scope.StateStore().CommitWorkspace(mutation, nil)
+		return translateWorkspaceCommitError(r.Scope.StateStore().CommitWorkspace(mutation, nil))
 	}
 	r.Source.ConfigMu().Lock()
 	defer r.Source.ConfigMu().Unlock()
@@ -82,10 +83,17 @@ func (r WorkspaceLifecycleRepository) Commit(change workspaceapp.LifecycleChange
 	}
 	candidate.Workspaces = next
 	repository := NewWorkspaceRepository(r.Source)
-	err := r.Scope.StateStore().CommitWorkspace(mutation, func() error { return repository.normalizeAndSaveLocked(candidate) })
+	err := translateWorkspaceCommitError(r.Scope.StateStore().CommitWorkspace(mutation, func() error { return repository.normalizeAndSaveLocked(candidate) }))
 	if err != nil {
 		return err
 	}
 	*r.Source.Config() = *candidate
 	return nil
+}
+
+func translateWorkspaceCommitError(err error) error {
+	if errors.Is(err, state.ErrWorkspaceStateConflict) {
+		return workspaceapp.ErrStateConflict
+	}
+	return err
 }

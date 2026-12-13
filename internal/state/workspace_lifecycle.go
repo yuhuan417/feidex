@@ -10,6 +10,10 @@ import (
 	"feidex/internal/domain/conversation"
 )
 
+// ErrWorkspaceStateConflict indicates the optimistic workspace state snapshot
+// changed before CommitWorkspace acquired the state lock.
+var ErrWorkspaceStateConflict = errors.New("工作区状态已变化，请重试")
+
 // WorkspaceState is a detached snapshot used for optimistic lifecycle commits.
 type WorkspaceState struct {
 	Sessions map[string]*conversation.Session
@@ -20,7 +24,10 @@ type WorkspaceState struct {
 type WorkspaceMutation struct {
 	Expected WorkspaceState
 	Sessions []*conversation.Session
-	Binding  *AgentBinding
+	// Bindings are persisted in one snapshot replacement. A force workspace
+	// delete clears every group binding that referenced the removed workspace,
+	// so the mutation must carry more than one.
+	Bindings []*AgentBinding
 	Profiles []*BotProfile
 }
 
@@ -54,7 +61,7 @@ func (s *Store) CommitWorkspace(change WorkspaceMutation, persistConfiguration f
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !reflect.DeepEqual(s.workspaceStateLocked(), change.Expected) {
-		return fmt.Errorf("工作区状态已变化，请重试")
+		return ErrWorkspaceStateConflict
 	}
 	oldRuntime, oldStored := s.runtime.Sessions, s.data.Sessions
 	oldBindings, oldProfiles := s.data.AgentBindings, s.data.BotProfiles
@@ -74,7 +81,11 @@ func (s *Store) CommitWorkspace(change WorkspaceMutation, persistConfiguration f
 		s.runtime.Sessions[cp.Key] = cp
 		s.syncPersistentSessionLocked(cp)
 	}
-	if binding := cloneAgentBinding(change.Binding); binding != nil {
+	for _, candidate := range change.Bindings {
+		binding := cloneAgentBinding(candidate)
+		if binding == nil {
+			continue
+		}
 		if s.data.AgentBindings == nil {
 			s.data.AgentBindings = map[string]*AgentBinding{}
 		}

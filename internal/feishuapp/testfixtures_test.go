@@ -349,6 +349,7 @@ type fakeFeishuClient struct {
 	announcementUpdateCalls  []struct{ chatID, blockID, content, clientToken string }
 	onMessage                func(*feishu.InboundMessage)
 	onBotAdded               func(*feishu.BotGroupEvent)
+	onBotRemoved             func(*feishu.BotGroupEvent)
 }
 
 type fakeAnnouncementCreateCall struct {
@@ -369,6 +370,12 @@ func (f *fakeFeishuClient) SetBotGroupAddedHandler(handler func(*feishu.BotGroup
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.onBotAdded = handler
+}
+
+func (f *fakeFeishuClient) SetBotGroupRemovedHandler(handler func(*feishu.BotGroupEvent)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.onBotRemoved = handler
 }
 
 func (f *fakeFeishuClient) Start(context.Context) error {
@@ -905,7 +912,7 @@ func newTestApp(t *testing.T) (*Frontend, *fakeFeishuClient, *fakeCodexClient) {
 	a.runtimeOwner.TurnBindings = turnbinding.NewTracker(a.State().Submission)
 	prepareTestApp(a)
 	replaceCodexClient(a.bindings.CodexRecovery, fc)
-	configureGroupPrimaryEvents(testFeishuPolicyInputs(a))
+	configureBotGroupEvents(testFeishuPolicyInputs(a))
 	t.Cleanup(asyncWG.Wait)
 	return a, ff, fc
 }
@@ -913,8 +920,9 @@ func newTestApp(t *testing.T) (*Frontend, *fakeFeishuClient, *fakeCodexClient) {
 func testFeishuPolicyInputs(a *Frontend) FeishuPolicyInputs {
 	return FeishuPolicyInputs{
 		Client: a.feishu, GroupMessages: a.bindings.GroupMessages, Context: a.Context,
-		PrimaryInitialization: a.bindings.PrimaryInitialization, FrontendID: a.FrontendID(),
+		Primary: a.bindings.Primary, PrimaryInitialization: a.bindings.PrimaryInitialization, FrontendID: a.FrontendID(),
 		Announcements: a.bindings.Announcements, AnnouncementRefresh: a.runtimeOwner.Announcements,
+		GroupWorkspaces: a.bindings.GroupWorkspaces, SessionActors: a.runtimeOwner.SessionActors,
 	}
 }
 

@@ -39,7 +39,9 @@ func CardActionPorts(normalizeSessionKey func(string) string, blockedReason func
 		modelCardActionHandlers(modelActions),
 		pendingPortCardActionHandlers(serverRequests, claudeSupport, reviewCommands),
 		pendingPlanModeExitPortCardActionHandlers(planMode),
-		workspaceDeletePortCardActionHandlers(workspaceDeleteActions),
+		workspaceDeletePortCardActionHandlers(workspaceDeleteActions, func(sessionKey string) bool {
+			return groupBindingSessionScopeActive(workspaceActions.BindingCommands.scope, sessionKey)
+		}),
 		historyCardActionHandlers(historyService),
 		serverRequestCardActionHandlers(serverRequests),
 		pathPickerActionHandlers(pathPicker),

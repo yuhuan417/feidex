@@ -66,14 +66,22 @@ func (s *ConfigService) CommandWorkspace(msg *feishu.InboundMessage, args []stri
 		return err
 	}
 	if args[0] == "delete" {
-		if len(args) == 1 {
+		workspaceID, force, err := appworkspace.ParseDeleteArgs(args[1:])
+		if err != nil {
+			return err
+		}
+		if workspaceID == "" {
 			return s.ShowWorkspaceDeleteMenu(msg)
 		}
-		if len(args) != 2 {
-			return fmt.Errorf("usage: /workspace delete [ID]")
+		if force {
+			return s.ShowWorkspaceForceDeleteConfirm(msg, workspaceID)
 		}
-		workspaceID := strings.TrimSpace(args[1])
 		if err := s.DeleteWorkspace(sessionKey, workspaceID); err != nil {
+			var blocked *DeletionBlockedError
+			if errors.As(err, &blocked) && s.deps.Render.RenderDeleteBlockedCard != nil {
+				_, replyErr := s.Deps.OutboundCapability().ReplyCard(context.Background(), msg.MessageID, s.deps.Render.RenderDeleteBlockedCard(sessionKey, workspaceID, blocked.Reason), false)
+				return replyErr
+			}
 			return err
 		}
 		reply := "已删除工作区 " + workspaceID + "，仅移除配置，未删除目录"
@@ -213,6 +221,22 @@ func (s *ConfigService) ShowWorkspaceDeleteMenu(msg *feishu.InboundMessage) erro
 	return err
 }
 
+// ShowWorkspaceForceDeleteConfirm returns the explicit force-delete
+// confirmation card. The slash command never deletes directly: the user must
+// confirm on the card that lists every binding/session that will be detached.
+func (s *ConfigService) ShowWorkspaceForceDeleteConfirm(msg *feishu.InboundMessage, workspaceID string) error {
+	sessionKey := makeSessionKey(s.Deps, msg)
+	impact, err := s.Deps.Workflow.DeletionImpact(workspaceID)
+	if err != nil {
+		return err
+	}
+	if s.deps.Render.RenderDeleteForceConfirmCard == nil {
+		return fmt.Errorf("强制删除确认卡片不可用")
+	}
+	_, err = s.Deps.OutboundCapability().ReplyCard(context.Background(), msg.MessageID, s.deps.Render.RenderDeleteForceConfirmCard(sessionKey, impact), false)
+	return err
+}
+
 // ValidateWorkspaceDeletion validates that a workspace can be deleted.
 func (s *ConfigService) ValidateWorkspaceDeletion(sessionKey, workspaceID string) error {
 	return s.Deps.Workflow.ValidateDeletion(sessionKey, workspaceID)
@@ -244,6 +268,16 @@ func (s *ConfigService) CompleteWorkspaceDeletePrompt(action *feishu.CardAction,
 // CompleteWorkspaceDeleteConfirm handles the workspace delete confirm action.
 func (s *ConfigService) CompleteWorkspaceDeleteConfirm(sessionKey, workspaceID string) (*callback.CardActionTriggerResponse, error) {
 	return s.WorkspaceDeleteActions().CompleteWorkspaceDeleteConfirm(sessionKey, workspaceID)
+}
+
+// CompleteWorkspaceDeleteForcePrompt handles the force-delete prompt action.
+func (s *ConfigService) CompleteWorkspaceDeleteForcePrompt(sessionKey, workspaceID string) (*callback.CardActionTriggerResponse, error) {
+	return s.WorkspaceDeleteActions().CompleteWorkspaceDeleteForcePrompt(sessionKey, workspaceID)
+}
+
+// CompleteWorkspaceDeleteForceConfirm handles the force-delete confirm action.
+func (s *ConfigService) CompleteWorkspaceDeleteForceConfirm(sessionKey, workspaceID string) (*callback.CardActionTriggerResponse, error) {
+	return s.WorkspaceDeleteActions().CompleteWorkspaceDeleteForceConfirm(sessionKey, workspaceID)
 }
 
 // CompleteMenuWorkspace handles the menu.workspace action.

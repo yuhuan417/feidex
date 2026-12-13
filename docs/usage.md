@@ -78,7 +78,7 @@
   - `克隆工作区 /workspace clone`（可选 clone 后直接生成 worktree）
   - `创建 Worktree /workspace new worktree`
   - `选择工作区 /workspace choose`
-  - `删除工作区 /workspace delete`
+  - `删除工作区 /workspace delete`（被群绑定或运行中任务拦住时可走强制删除确认）
   - `配置默认沙箱 /workspace sandbox`
   - `配置默认策略 /workspace policy`
   - `配置默认权限模式 /workspace permissions`（Claude）
@@ -261,7 +261,11 @@
   - 会回到 workspace 配置流程，不删除本机 workspace 配置或磁盘目录
 - `/workspace delete [ID]`
   - 删除工作区配置（不删磁盘文件）
-  - 如果该 workspace 仍被当前 frontend 的群内配置引用，会拒绝删除；先在群里用 `/workspace use` 切到其他 workspace
+  - 如果该 workspace 仍被群内配置、当前选择或运行中/排队中的会话引用，会拒绝删除并给出强制删除入口
+- `/workspace delete --force ID`
+  - 只打开强制删除确认卡片，不会直接删除；需要在卡片上再次确认
+  - 确认后会删除工作区配置，并解除所有引用它的群绑定（对应群回到 workspace 引导）、把会话和 Bot 默认工作区切到剩余 workspace，同时清理指向它的 thread 绑定
+  - 仍然至少保留一个 workspace；不删除磁盘目录；运行中或已排队的任务可能因目标 workspace 消失而失败
 - `/workspace permissions [MODE]`
   - 配置 workspace 默认 Claude 权限模式
   - 在群聊中，使用 `/workspace permissions MODE|default` 配置当前 bot 在本群的 Claude permission 覆盖

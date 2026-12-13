@@ -34,7 +34,7 @@ func allCardActionPortSetsForTest() []cardActionPortSetForTest {
 		{name: "model", handlers: modelCardActionHandlers(ModelCardActionInputs{})},
 		{name: "pending-ports", handlers: pendingPortCardActionHandlers(nil, nil, appreviewcmd.ReviewFormService{})},
 		{name: "pending-plan-exit-ports", handlers: pendingPlanModeExitPortCardActionHandlers(planmode.Dependencies{})},
-		{name: "workspace-delete-ports", handlers: workspaceDeletePortCardActionHandlers(workspacecmd.WorkspaceDeleteActions{})},
+		{name: "workspace-delete-ports", handlers: workspaceDeletePortCardActionHandlers(workspacecmd.WorkspaceDeleteActions{}, nil)},
 		{name: "history-ports", handlers: historyCardActionHandlers(history.Service{})},
 		{name: "server-request-ports", handlers: serverRequestCardActionHandlers(nil)},
 		{name: "path-picker-ports", handlers: pathPickerActionHandlers(PathPickerActionInputs{})},

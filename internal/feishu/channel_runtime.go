@@ -119,8 +119,9 @@ func (a *Adapter) fetchWSEndpoint(ctx context.Context) (*larkws.EndpointResp, er
 // Ownership split between the SDK channel and this project:
 //   - channel owns messages, reactions and bot-added events;
 //   - this project owns card callbacks (channel's OnCardAction cannot return a
-//     callback response, and 98% of card paths return a toast through it) and
-//     message recall (channel does not handle it).
+//     callback response, and 98% of card paths return a toast through it),
+//     message recall, and bot-removed events (channel has no callback for
+//     those).
 //
 // OnCardAction must never be called: it registers card.action.trigger on the
 // shared dispatcher, and the dispatcher panics on a duplicate registration.

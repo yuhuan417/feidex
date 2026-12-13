@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"strconv"
 	"strings"
 	"time"
 
@@ -719,11 +720,15 @@ func (s *RenderService) RenderWorkspaceChooseCard(view appselection.View, sessio
 func (s *RenderService) RenderWorkspaceDeleteMenuCard(view appselection.View, sessionKey string) (map[string]any, error) {
 	currentID := view.CurrentID
 	workspaces := view.Workspaces
+	currentHint := "当前工作区默认不可删除；确需删除请使用下方的强制删除并再次确认。"
+	if len(workspaces) <= 1 {
+		currentHint = "当前仅剩一个工作区，至少保留一个 workspace，不可删除。"
+	}
 	lines := []string{
 		"删除 workspace 只会移除配置，不会删除磁盘目录。",
 		"",
 		"当前工作区: `" + currentID + "`",
-		"当前工作区不可删除，请先切换到其他工作区。",
+		currentHint,
 	}
 	deleteOptions := make([]appcards.SelectStaticOption, 0, len(workspaces))
 	for _, ws := range view.DeletableWorkspaces {
@@ -751,11 +756,89 @@ func (s *RenderService) RenderWorkspaceDeleteMenuCard(view appselection.View, se
 			"",
 		))
 	}
+	if len(workspaces) > 1 && strings.TrimSpace(currentID) != "" {
+		elements = append(elements, appcards.BuildMarkdownBodyCardActionElements([]feishu.Button{{
+			Text: "强制删除当前工作区…",
+			Type: "danger",
+			Value: map[string]any{
+				"action":       "workspace.delete.force.prompt",
+				"session_key":  sessionKey,
+				"workspace_id": strings.TrimSpace(currentID),
+			},
+		}})...)
+	}
 	return menuutil.MarkdownPageCard{
 		Node: "workspace.delete.menu", SessionKey: sessionKey, Title: "删除工作区", Color: "orange",
 		Body:     body,
 		Elements: elements,
 	}.Render(), nil
+}
+
+// RenderWorkspaceDeleteBlockedCard explains why a normal delete cannot
+// proceed and offers the explicit force path. The blocking reason itself comes
+// from the application layer, so the card never guesses which reference
+// stopped the delete.
+func (s *RenderService) RenderWorkspaceDeleteBlockedCard(sessionKey, workspaceID, reason string) map[string]any {
+	workspaceID = strings.TrimSpace(workspaceID)
+	body := []string{
+		"无法正常删除工作区 `" + workspaceID + "`。",
+		"",
+		strings.TrimSpace(reason),
+		"",
+		"可以强制删除：会解除所有引用该 workspace 的群绑定，并把相关会话切到剩余 workspace，同时清理 thread 绑定。",
+		"只删除配置，不删除磁盘目录。",
+	}
+	return menuutil.PageCard{
+		Node: "workspace.delete.confirm", SessionKey: sessionKey, Title: "无法删除工作区", Color: "orange",
+		Body: strings.Join(body, "\n"),
+		Buttons: []feishu.Button{{
+			Text: "强制删除…",
+			Type: "danger",
+			Value: map[string]any{
+				"action":       "workspace.delete.force.prompt",
+				"session_key":  sessionKey,
+				"workspace_id": workspaceID,
+			},
+		}},
+	}.Render()
+}
+
+// RenderWorkspaceDeleteForceConfirmCard renders the explicit force-delete
+// confirmation with the detached impact (bindings, sessions, profiles) before
+// anything is removed.
+func (s *RenderService) RenderWorkspaceDeleteForceConfirmCard(sessionKey string, impact appselection.DeletionImpact) map[string]any {
+	groupBindingLine := "- 群绑定: " + strconv.Itoa(impact.GroupBindings) + " 个（对应群会回到工作区引导）"
+	if len(impact.BindingFrontends) > 0 {
+		groupBindingLine = "- 群绑定: " + strconv.Itoa(impact.GroupBindings) + " 个（涉及 Bot: " + strings.Join(impact.BindingFrontends, ", ") + "；对应群会回到工作区引导）"
+	}
+	body := []string{
+		"即将强制删除工作区配置：`" + strings.TrimSpace(impact.WorkspaceID) + "`",
+		"",
+		"name: `" + firstNonEmpty(strings.TrimSpace(impact.WorkspaceName), impact.WorkspaceID) + "`",
+		"cwd: `" + strings.TrimSpace(impact.Cwd) + "`",
+		"",
+		"将清理以下引用：",
+		groupBindingLine,
+		"- 会话: " + strconv.Itoa(impact.Sessions) + " 个（其中运行中 " + strconv.Itoa(impact.BusySessions) + " 个）",
+		"- Bot 默认工作区: " + strconv.Itoa(impact.Profiles) + " 个",
+		"",
+		"相关引用会切到剩余工作区: `" + strings.TrimSpace(impact.FallbackWorkspace) + "`",
+		"运行中或已排队的任务可能因目标 workspace 消失而失败。",
+		"只删除配置，不删除磁盘目录。此操作不可撤销。",
+	}
+	return menuutil.PageCard{
+		Node: "workspace.delete.confirm", SessionKey: sessionKey, Title: "确认强制删除工作区", Color: "red",
+		Body: strings.Join(body, "\n"),
+		Buttons: []feishu.Button{{
+			Text: "确认强制删除",
+			Type: "danger",
+			Value: map[string]any{
+				"action":       "workspace.delete.force.confirm",
+				"session_key":  sessionKey,
+				"workspace_id": strings.TrimSpace(impact.WorkspaceID),
+			},
+		}},
+	}.Render()
 }
 
 // RenderWorkspaceDeleteConfirmCard renders the workspace delete confirmation card.
