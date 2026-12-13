@@ -1316,6 +1316,15 @@ func (s *Service) handleSessionEvent(ev dshrpc.SessionEventWire) {
 		st.ExternalTurnAdopted = false
 		s.mu.Unlock()
 
+		if status == "failed" || errText != "" {
+			slog.Warn("DSH turn ended with failure",
+				"session_key", sessionKey,
+				"session_id", sessionID,
+				"turn_id", turnID,
+				"reason_kind", end.Reason.Kind,
+				"error", errText,
+			)
+		}
 		if errText != "" && turnID != "" && s.deps.TurnStream != nil {
 			s.deps.TurnStream.RecordTurnError(sessionID, turnID, errText)
 		}
@@ -1369,8 +1378,20 @@ func (s *Service) handleSessionError(notif dshrpc.SessionErrorNotification) {
 	}
 	s.mu.Unlock()
 
-	if turnID != "" && strings.TrimSpace(notif.Message) != "" && s.deps.TurnStream != nil {
-		s.deps.TurnStream.RecordTurnError(sessionID, turnID, strings.TrimSpace(notif.Message))
+	if turnID == "" && sessionID != "" && notif.Turn > 0 {
+		turnID = fmt.Sprintf("dsh-turn-%s-%d", sessionID, notif.Turn)
+	}
+	msg := strings.TrimSpace(notif.Message)
+	if msg != "" {
+		slog.Warn("DSH session error",
+			"session_key", sessionKey,
+			"session_id", sessionID,
+			"turn_id", turnID,
+			"error", msg,
+		)
+	}
+	if turnID != "" && msg != "" && s.deps.TurnStream != nil {
+		s.deps.TurnStream.RecordTurnError(sessionID, turnID, msg)
 	}
 }
 

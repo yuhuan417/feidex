@@ -55,8 +55,10 @@ type DSHRuntimePortInputs struct {
 }
 
 type dshTurnStreamPort struct {
-	itemContext      appapproval.ItemContext
-	turnPresentation *appturnstream.Service
+	itemContext       appapproval.ItemContext
+	turnPresentation  *appturnstream.Service
+	sessionActors     *frontendruntime.SessionActors
+	conversationQuery applicationconversation.Query
 }
 
 func (p dshTurnStreamPort) NoteTurnItemStarted(threadID, turnID string, item turnitem.ProtocolItem) {
@@ -64,7 +66,10 @@ func (p dshTurnStreamPort) NoteTurnItemStarted(threadID, turnID string, item tur
 }
 
 func (p dshTurnStreamPort) RecordTurnError(threadID, turnID, message string) {
-	p.turnPresentation.RecordTurnError(threadID, turnID, message)
+	sessionKey := p.conversationQuery.SessionForBackendThread(threadID)
+	runSessionOnActor(p.sessionActors, sessionKey, func() {
+		p.turnPresentation.RecordTurnError(threadID, turnID, message)
+	})
 }
 
 func (p dshTurnStreamPort) CompleteTurnItem(ctx context.Context, threadID, turnID string, item turnitem.ProtocolItem) {
@@ -93,6 +98,9 @@ func DSHRuntimePorts(inputs DSHRuntimePortInputs) dshruntime.Deps {
 		Lifecycle: dshruntime.LifecycleDeps{
 			BindDSHSessionThread: func(sessionKey, turnID, threadID string) {
 				runSessionOnActor(sessionActors, sessionKey, func() {
+					if inputs.Turns != nil && strings.TrimSpace(turnID) != "" {
+						inputs.Turns.OnTurnStartedNotification(threadID, turnID)
+					}
 					if inputs.Conversations != nil {
 						if err := inputs.Conversations.BindBackendSessionThread(sessionKey, turnID, threadID, "DSH"); err != nil {
 							slog.Error("DSH session thread binding failed", "session_key", sessionKey, "turn_id", turnID, "thread_id", threadID, "error", err)
@@ -131,8 +139,10 @@ func DSHRuntimePorts(inputs DSHRuntimePortInputs) dshruntime.Deps {
 			},
 		},
 		TurnStream: dshTurnStreamPort{
-			itemContext:      inputs.ItemContext,
-			turnPresentation: inputs.TurnPresentation,
+			itemContext:       inputs.ItemContext,
+			turnPresentation:  inputs.TurnPresentation,
+			sessionActors:     sessionActors,
+			conversationQuery: inputs.ConversationQuery,
 		},
 		Usage: dshruntime.UsageDeps{
 			RecordThreadUsage: func(threadID string, usage domainturn.ClaudeThreadUsage) {

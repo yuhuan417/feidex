@@ -143,3 +143,61 @@ func TestBuildPromptContentKeepsImageAndFileReference(t *testing.T) {
 		t.Fatalf("text part = %q", parts[1].Text)
 	}
 }
+
+func TestMapTurnEndStatus(t *testing.T) {
+	tests := []struct {
+		name       string
+		raw        string
+		wantStatus string
+		wantErr    string
+	}{
+		{
+			name:       "error with message",
+			raw:        `{"turn":4,"reason":{"kind":"error","error":{"message":"ENOENT: missing session file","code":"UNKNOWN"}}}`,
+			wantStatus: "failed",
+			wantErr:    "ENOENT: missing session file",
+		},
+		{
+			name:       "error with code fallback",
+			raw:        `{"turn":4,"reason":{"kind":"error","error":{"code":"RATE_LIMIT"}}}`,
+			wantStatus: "failed",
+			wantErr:    "RATE_LIMIT",
+		},
+		{
+			name:       "error without details leaves err empty",
+			raw:        `{"turn":4,"reason":{"kind":"error"}}`,
+			wantStatus: "failed",
+			wantErr:    "",
+		},
+		{
+			name:       "blocked",
+			raw:        `{"turn":4,"reason":{"kind":"blocked"}}`,
+			wantStatus: "failed",
+			wantErr:    "Turn blocked",
+		},
+		{
+			name:       "aborted",
+			raw:        `{"turn":4,"reason":{"kind":"aborted"}}`,
+			wantStatus: "interrupted",
+			wantErr:    "",
+		},
+		{
+			name:       "completed",
+			raw:        `{"turn":4,"reason":{"kind":"completed"}}`,
+			wantStatus: "completed",
+			wantErr:    "",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			end, ok := DecodeTurnEnd(dshrpc.SessionEventWire{Type: "turn/end", Data: json.RawMessage(tc.raw)})
+			if !ok {
+				t.Fatalf("DecodeTurnEnd failed for %s", tc.raw)
+			}
+			status, errText := MapTurnEndStatus(end)
+			if status != tc.wantStatus || errText != tc.wantErr {
+				t.Fatalf("MapTurnEndStatus = (%q, %q), want (%q, %q)", status, errText, tc.wantStatus, tc.wantErr)
+			}
+		})
+	}
+}

@@ -182,7 +182,15 @@ func (svc Service) UpdatePendingPlan(turnID, plan string) {
 
 // RecordTurnError records an error for the given turn.
 func (svc Service) RecordTurnError(threadID, turnID, message string) {
+	message = strings.TrimSpace(message)
+	if message == "" {
+		return
+	}
 	sessionKey, sub := svc.deps.Finder.FindSubmissionByTurn(threadID, turnID)
+	if sub == nil && svc.deps.Lifecycle != nil {
+		svc.deps.Lifecycle.BindPendingSubmissionTurn(threadID, turnID, true)
+		sessionKey, sub = svc.deps.Finder.FindSubmissionByTurn(threadID, turnID)
+	}
 	if sub == nil {
 		return
 	}
@@ -190,7 +198,7 @@ func (svc Service) RecordTurnError(threadID, turnID, message string) {
 	tracker.Mu.Lock()
 	defer tracker.Mu.Unlock()
 	stream := svc.ensureStreamLocked(tracker, sessionKey, sub)
-	stream.LastError = strings.TrimSpace(message)
+	stream.LastError = message
 }
 
 // CompleteTurnItem processes a completed turn item, building and sending the

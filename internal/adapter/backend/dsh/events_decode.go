@@ -235,10 +235,15 @@ func MapTurnEndStatus(end DecodedTurnEnd) (status, errText string) {
 	case "blocked":
 		return "failed", "Turn blocked"
 	case "error":
-		if end.Reason.Error != nil && strings.TrimSpace(end.Reason.Error.Message) != "" {
-			return "failed", strings.TrimSpace(end.Reason.Error.Message)
+		if end.Reason.Error != nil {
+			if msg := strings.TrimSpace(end.Reason.Error.Message); msg != "" {
+				return "failed", msg
+			}
+			if code := strings.TrimSpace(end.Reason.Error.Code); code != "" {
+				return "failed", code
+			}
 		}
-		return "failed", "Turn failed"
+		return "failed", ""
 	default:
 		return "completed", ""
 	}

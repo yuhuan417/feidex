@@ -571,3 +571,158 @@ func TestDSHApprovalRacingAndWebTurnSync(t *testing.T) {
 		t.Fatalf("expected idle after turn/end, got %+v", sess)
 	}
 }
+
+func TestDSHTurnEndErrorShowsReasonOnTerminalCard(t *testing.T) {
+	srv := startFakeDSHBridgeServer(t)
+	a, ff := newTestDSHApp(t, srv)
+
+	msg := &feishu.InboundMessage{
+		MessageID: "msg-dsh-err-1",
+		ChatID:    "chat-dsh-err",
+		ChatType:  "p2p",
+		UserID:    "user-1",
+		Text:      "hi",
+	}
+	sessionKey := a.configView().makeSessionKey(msg)
+	if err := a.State().SaveSession(&conversation.Session{
+		Key:                     sessionKey,
+		ChatID:                  msg.ChatID,
+		ChatType:                msg.ChatType,
+		OwnerUserID:             msg.UserID,
+		WorkspaceID:             "default",
+		ActiveThreadID:          "dsh-sess-1",
+		ActiveThreadWorkspaceID: "default",
+		Status:                  "idle",
+	}); err != nil {
+		t.Fatalf("SaveSession: %v", err)
+	}
+
+	a.HandleFeishuMessage(msg)
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		srv.mu.Lock()
+		n := len(srv.prompts)
+		srv.mu.Unlock()
+		if n > 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	srv.mu.Lock()
+	promptCount := len(srv.prompts)
+	srv.mu.Unlock()
+	if promptCount == 0 {
+		t.Fatal("expected DSH bridge to receive session/prompt")
+	}
+
+	wantErr := "ENOENT: no such file or directory, open '/home/example/.dsh/sessions/session-1/session.v4.jsonl.zstd'"
+	srv.pushNotification("session/event", dshrpc.SessionEventWire{
+		SessionID: "dsh-sess-1",
+		Seq:       20,
+		Time:      time.Now().UnixMilli(),
+		Type:      "turn/start",
+		Data:      json.RawMessage(`{"turn":4}`),
+	})
+	srv.pushNotification("session/event", dshrpc.SessionEventWire{
+		SessionID: "dsh-sess-1",
+		Seq:       21,
+		Time:      time.Now().UnixMilli(),
+		Type:      "turn/end",
+		Data:      json.RawMessage(`{"turn":4,"reason":{"kind":"error","error":{"message":"` + wantErr + `","code":"UNKNOWN"}}}`),
+	})
+
+	deadline = time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if sess := a.State().Session(sessionKey); sess != nil && sess.Status == "idle" && sess.ActiveTurnID == "" && len(ff.replyCardsSnapshot()) > 0 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	cards := ff.replyCardsSnapshot()
+	if len(cards) == 0 {
+		t.Fatal("expected failure terminal card to be sent")
+	}
+	foundReason := false
+	for _, card := range cards {
+		if strings.Contains(cardMarkdownContent(t, card), wantErr) {
+			foundReason = true
+			break
+		}
+	}
+	if !foundReason {
+		t.Fatalf("expected failure card to contain %q, got cards: %v", wantErr, cards)
+	}
+}
+
+func TestDSHTurnEndErrorWithoutTurnStartShowsReasonOnTerminalCard(t *testing.T) {
+	srv := startFakeDSHBridgeServer(t)
+	a, ff := newTestDSHApp(t, srv)
+
+	msg := &feishu.InboundMessage{
+		MessageID: "msg-dsh-err-2",
+		ChatID:    "chat-dsh-err-nostart",
+		ChatType:  "p2p",
+		UserID:    "user-1",
+		Text:      "hi",
+	}
+	sessionKey := a.configView().makeSessionKey(msg)
+	if err := a.State().SaveSession(&conversation.Session{
+		Key:                     sessionKey,
+		ChatID:                  msg.ChatID,
+		ChatType:                msg.ChatType,
+		OwnerUserID:             msg.UserID,
+		WorkspaceID:             "default",
+		ActiveThreadID:          "dsh-sess-1",
+		ActiveThreadWorkspaceID: "default",
+		Status:                  "idle",
+	}); err != nil {
+		t.Fatalf("SaveSession: %v", err)
+	}
+
+	a.HandleFeishuMessage(msg)
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		srv.mu.Lock()
+		n := len(srv.prompts)
+		srv.mu.Unlock()
+		if n > 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	wantErr := "provider quota exceeded"
+	srv.pushNotification("session/event", dshrpc.SessionEventWire{
+		SessionID: "dsh-sess-1",
+		Seq:       30,
+		Time:      time.Now().UnixMilli(),
+		Type:      "turn/end",
+		Data:      json.RawMessage(`{"turn":5,"reason":{"kind":"error","error":{"message":"` + wantErr + `","code":"QUOTA"}}}`),
+	})
+
+	deadline = time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if sess := a.State().Session(sessionKey); sess != nil && sess.Status == "idle" && sess.ActiveTurnID == "" && len(ff.replyCardsSnapshot()) > 0 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	cards := ff.replyCardsSnapshot()
+	if len(cards) == 0 {
+		t.Fatal("expected failure terminal card to be sent")
+	}
+	foundReason := false
+	for _, card := range cards {
+		if strings.Contains(cardMarkdownContent(t, card), wantErr) {
+			foundReason = true
+			break
+		}
+	}
+	if !foundReason {
+		t.Fatalf("expected failure card to contain %q, got cards: %v", wantErr, cards)
+	}
+}
