@@ -27,6 +27,7 @@
   "files": [
     "index.mjs",
     "bridge.mjs",
+    "session-events.mjs",
     "qr.mjs",
     "feishu-onboarding.mjs",
     "web-routes.mjs",

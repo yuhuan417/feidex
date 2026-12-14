@@ -425,6 +425,8 @@ test('client.js registers DSH settings slots cleanly without build step', async 
   plugin.apply(ctx)
   assert.deepEqual(
     slots.map((s) => s.meta.name),
-    ['plugins.bundle.config', 'settings.plugins.tab', 'settings.plugin.item'],
+    ['plugins.bundle.config', 'settings.section', 'settings.plugin.item'],
   )
+  const section = slots.find((s) => s.meta.name === 'settings.section')
+  assert.equal(section.meta.label(), 'Feidex 飞书')
 })

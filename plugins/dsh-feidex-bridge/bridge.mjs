@@ -4,6 +4,14 @@ import net from 'node:net'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
+import {
+  ToolCallIndex,
+  findToolCall,
+  readObservationEvents,
+  readSessionEvents,
+  turnPosition,
+} from './session-events.mjs'
+
 export const BRIDGE_PROTOCOL_VERSION = 1
 export const BRIDGE_VERSION = '0.1.0'
 
@@ -63,37 +71,6 @@ function isUserQuestionNoProvider(error) {
   return Boolean(error && typeof error === 'object' && error.code === 'NO_PROVIDER')
 }
 
-function findOpenTurn(events) {
-  let openTurn = 0
-  let lastTurn = 0
-  for (const event of events) {
-    if (event.type === 'turn/start' && typeof event.data?.turn === 'number') {
-      openTurn = event.data.turn
-      lastTurn = event.data.turn
-    } else if (event.type === 'turn/end') {
-      openTurn = 0
-    }
-  }
-  return { openTurn, lastTurn }
-}
-
-function findToolCallDetail(session, callId) {
-  if (!session || !callId || typeof session.snapshotEvents !== 'function') return undefined
-  const events = session.snapshotEvents()
-  for (let i = events.length - 1; i >= 0; i -= 1) {
-    const ev = events[i]
-    if (ev.type === 'tool/call' && ev.data?.callId === callId) {
-      return {
-        name: ev.data.name,
-        arguments: ev.data.arguments,
-        turn: ev.data.turn,
-        step: ev.data.step,
-      }
-    }
-  }
-  return undefined
-}
-
 function extractSessionEventWire(sessionId, event) {
   return {
     sessionId,
@@ -104,6 +81,18 @@ function extractSessionEventWire(sessionId, event) {
     ...(event.ignorable ? { ignorable: true } : {}),
     ...(event.surfaceOp === undefined ? {} : { surfaceOp: event.surfaceOp }),
   }
+}
+
+/**
+ * Whether this DSH Host exposes a model catalog. DSH 0.3 moved the catalog off
+ * the Session Remote (`sessionController.modelCatalog`) onto the `models`
+ * namespace owned by the `modelController` service, so one plugin build probes
+ * both and works on either Host line.
+ */
+function hasModelCatalogSource(ctx) {
+  const modelController = ctx.get?.('modelController')
+  if (modelController && typeof modelController.catalog === 'function') return true
+  return typeof ctx.sessionController?.modelCatalog === 'function'
 }
 
 function normalizeProjections(raw) {
@@ -249,6 +238,7 @@ export class FeidexBridge {
     this.server = null
     this.clients = new Set()
     this.pendingInteractions = new Map() // requestId -> entry
+    this.toolCalls = new ToolCallIndex()
     this.disposers = []
     this.closed = false
   }
@@ -283,6 +273,7 @@ export class FeidexBridge {
   async close() {
     if (this.closed) return
     this.closed = true
+    this.toolCalls.clear()
     for (const dispose of this.disposers) {
       try { dispose() } catch {}
     }
@@ -314,6 +305,7 @@ export class FeidexBridge {
 
     this.disposers.push(ctx.on('session/event', (session, event) => {
       const sessionId = String(session.id)
+      this.toolCalls.record(sessionId, event)
       const wire = extractSessionEventWire(sessionId, event)
       for (const client of this.clients) {
         if (!client.subscriptions.has(sessionId)) continue
@@ -391,7 +383,7 @@ export class FeidexBridge {
     }
   }
 
-  handleApprovalWaterfall(request, next) {
+  async handleApprovalWaterfall(request, next) {
     const sessionId = String(request.agent.id)
     const subscribers = this.subscribedClientsFor(sessionId)
     if (subscribers.length === 0) {
@@ -399,7 +391,17 @@ export class FeidexBridge {
     }
 
     const requestId = `approval-${randomUUID()}`
-    const toolCall = findToolCallDetail(request.agent.session, request.callId)
+    const toolCall = await this.resolveToolCall(sessionId, request)
+    if (this.closed || request.signal?.aborted) {
+      // The bridge closed or the caller withdrew the request while the
+      // tool-call read was in flight; settle as cancelled instead of leaking
+      // an unsettled promise.
+      return 'cancelled'
+    }
+    const activeSubscribers = this.subscribedClientsFor(sessionId)
+    if (activeSubscribers.length === 0) {
+      return next()
+    }
     const openTurn = this.currentOpenTurn(request.agent.session)
     const payload = {
       requestId,
@@ -465,7 +467,7 @@ export class FeidexBridge {
       }
       this.pendingInteractions.set(requestId, entry)
 
-      for (const client of subscribers) {
+      for (const client of activeSubscribers) {
         client.notify('interaction/request', payload)
       }
 
@@ -618,8 +620,32 @@ export class FeidexBridge {
   }
 
   currentOpenTurn(session) {
-    if (!session || typeof session.snapshotEvents !== 'function') return 0
-    return findOpenTurn(session.snapshotEvents()).openTurn
+    if (!session) return 0
+    return turnPosition(this.ctx, session).openTurn
+  }
+
+  /**
+   * Resolve the tool call one approval refers to.
+   *
+   * The live event stream fills the cache as calls are appended, so the common
+   * path answers from memory. A call recorded before this bridge started needs
+   * one history read bounded to the open turn, never a full-log scan.
+   * @param sessionId - Session that asked for approval.
+   * @param request - approval request carrying the tool call identity.
+   * @returns the tool name, arguments, and position, or undefined when unknown.
+   */
+  async resolveToolCall(sessionId, request) {
+    const callId = typeof request.callId === 'string' ? request.callId : ''
+    const cached = this.toolCalls.get(sessionId, callId)
+    if (cached) return cached
+    const session = request.agent?.session
+    if (!session || callId === '') return undefined
+    const { openTurnStartSeq } = turnPosition(this.ctx, session)
+    try {
+      return findToolCall(await readSessionEvents(session, openTurnStartSeq ?? undefined), callId)
+    } catch {
+      return undefined
+    }
   }
 
   async dispatch(client, method, params, signal) {
@@ -702,7 +728,7 @@ export class FeidexBridge {
         fork: true,
         history: true,
         usage: true,
-        modelCatalog: true,
+        modelCatalog: hasModelCatalogSource(ctx),
         permissions: Boolean(permService),
         plan: true,
         goal: Boolean(ctx.get('goals')),
@@ -870,15 +896,18 @@ export class FeidexBridge {
     const limit = typeof params?.limit === 'number' && params.limit > 0 ? params.limit : 0
 
     const liveSession = this.ctx.sessions.get(sessionId)
-    if (liveSession && typeof liveSession.snapshotEvents === 'function') {
-      const allEvents = liveSession.snapshotEvents()
+    if (liveSession) {
+      const cursor = Number(liveSession.seq) - 1
+      const allEvents = afterSeq < cursor
+        ? await readSessionEvents(liveSession, afterSeq + 1)
+        : []
       const filtered = allEvents.filter(ev => Number(ev.seq) > afterSeq)
       const sliced = limit > 0 ? filtered.slice(0, limit) : filtered
       const projections = normalizeProjections(this.ctx.sessionProjections.snapshot(liveSession))
       return {
         sessionId,
         header: liveSession.header ?? { id: sessionId },
-        cursor: Number(liveSession.seq) - 1,
+        cursor,
         hasMore: limit > 0 && filtered.length > limit,
         projections,
         events: sliced.map(ev => extractSessionEventWire(sessionId, ev)),
@@ -887,10 +916,17 @@ export class FeidexBridge {
 
     const observed = await this.ctx.sessionQuery.observeSession(sessionId, { signal })
     try {
-      const allEvents = observed.events ?? []
+      const observedCursor = typeof observed.cursor === 'number'
+        ? Number(observed.cursor)
+        : (typeof observed.projections?.asOfSeq === 'number' ? Number(observed.projections.asOfSeq) : undefined)
+      const allEvents = observedCursor !== undefined && afterSeq >= observedCursor
+        ? []
+        : await readObservationEvents(observed, afterSeq + 1)
       const filtered = allEvents.filter(ev => Number(ev.seq) > afterSeq)
       const sliced = limit > 0 ? filtered.slice(0, limit) : filtered
-      const lastSeq = allEvents.length > 0 ? Number(allEvents[allEvents.length - 1].seq) : -1
+      const lastSeq = observedCursor !== undefined
+        ? observedCursor
+        : (allEvents.length > 0 ? Number(allEvents[allEvents.length - 1].seq) : -1)
       const projections = normalizeProjections(observed.projections)
       return {
         sessionId,
@@ -1030,13 +1066,13 @@ export class FeidexBridge {
       const liveSession = this.ctx.sessions.get(sessionId)
       const liveAgent = this.ctx.agents.get(sessionId)
       running = liveAgent?.status === 'running'
-      if (liveSession && typeof liveSession.snapshotEvents === 'function') {
-        const all = liveSession.snapshotEvents()
-        openTurn = findOpenTurn(all).openTurn
+      if (liveSession) {
+        openTurn = this.currentOpenTurn(liveSession)
         cursor = Number(liveSession.seq) - 1
         projections = normalizeProjections(this.ctx.sessionProjections.snapshot(liveSession))
-        if (afterSeq !== undefined) {
-          replayEvents = all
+        if (afterSeq !== undefined && afterSeq < cursor) {
+          const tail = await readSessionEvents(liveSession, afterSeq + 1)
+          replayEvents = tail
             .filter(ev => Number(ev.seq) > afterSeq)
             .map(ev => extractSessionEventWire(sessionId, ev))
         }
@@ -1096,8 +1132,23 @@ export class FeidexBridge {
     return { unsubscribed: true }
   }
 
+  async readModelCatalog() {
+    const modelController = this.ctx.get('modelController')
+    if (modelController && typeof modelController.catalog === 'function') {
+      return await modelController.catalog()
+    }
+    const sessionController = this.ctx.sessionController
+    if (sessionController && typeof sessionController.modelCatalog === 'function') {
+      return await sessionController.modelCatalog()
+    }
+    throw new RpcError(
+      -32000,
+      'DSH model catalog service is unavailable: neither modelController.catalog (DSH >= 0.3) nor sessionController.modelCatalog (DSH 0.2.x) is mounted',
+    )
+  }
+
   async handleModelCatalog() {
-    const catalog = await this.ctx.sessionController.modelCatalog()
+    const catalog = await this.readModelCatalog()
     return {
       default: catalog.default ?? null,
       routableProviders: catalog.routableProviders ?? [],

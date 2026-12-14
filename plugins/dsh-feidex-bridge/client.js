@@ -1,11 +1,14 @@
 /**
  * dsh-feidex-bridge — Web Client half.
  *
- * Registers a settings panel inside DSH Web Settings -> Plugins so users can:
+ * Registers one panel in two DSH surfaces so users can:
  *   1. Inspect Feidex bridge socket status & detected local feidex config.
  *   2. Start a Feishu QR self-registration flow and scan directly in DSH Web.
  *   3. One-click write the created DSH Feishu bot into feidex config.toml and
  *      optionally restart feidex.service (or copy the config snippet).
+ *
+ * Surfaces: a `settings.section` page in Settings and the bundle configuration
+ * slot on the Plugins page (`plugins.bundle.config`).
  *
  * Zero build dependencies: uses only host-provided React (`require('react')`)
  * and renders the QR vector declaratively via React SVG elements (no innerHTML).
@@ -757,10 +760,14 @@ window.__ModuleLoader__.load({
           ),
         )
 
-        ctx.slots.inject('settings.plugins.tab', () =>
+        // DSH 0.3 removed the `settings.plugins.tab` slot together with the
+        // "Settings -> Plugins" tab surface. A `settings.section` entry renders
+        // the same panel from the Settings navigation on 0.2.x and 0.3.x, while
+        // the Plugins page keeps its own copy through `plugins.bundle.config`.
+        ctx.slots.inject('settings.section', () =>
           ctx.slots.register(
             {
-              name: 'settings.plugins.tab',
+              name: 'settings.section',
               id: PKG_NAME,
               order: 70,
               label: () => 'Feidex 飞书',

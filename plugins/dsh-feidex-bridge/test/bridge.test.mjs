@@ -44,19 +44,38 @@ function createFakeContext() {
       tokenUsage: { uncachedInputTokens: 120, outputTokens: 45, cacheReadTokens: 30, cacheWriteTokens: 0 },
       contextPressure: { pressureTokens: 150, projectedTokens: 165, contextWindow: 128000 },
       userQuestions: { active: [], settled: [] },
+      // Mirrors the `turnBoundary` projection both Host lines register.
+      turnBoundary: { openTurnStartSeq: null, lastStepStartSeq: null, lastStepBoundary: null, lastTurn: 0 },
     }
     const session = {
       id,
       header: { version: 4, id, createdAt: Date.now(), cwd, isSeeded: false },
       get seq() { return events.length },
-      snapshotEvents: () => [...events],
+      readEventsCalls: 0,
+      readEventsFrom: [],
+      snapshotEventsCalls: 0,
+      async readEvents(from) {
+        session.readEventsCalls += 1
+        session.readEventsFrom.push(from)
+        return events.slice(from ?? 0)
+      },
+      snapshotEvents() {
+        session.snapshotEventsCalls += 1
+        return [...events]
+      },
       append(type, data) {
         const ev = { type, seq: events.length, time: Date.now(), data }
         events.push(ev)
+        if (type === 'turn/start' && typeof data?.turn === 'number') {
+          proj.turnBoundary = { ...proj.turnBoundary, openTurnStartSeq: ev.seq, lastTurn: data.turn }
+        } else if (type === 'turn/end') {
+          proj.turnBoundary = { ...proj.turnBoundary, openTurnStartSeq: null }
+        }
         emit('session/event', session, ev)
         return ev
       },
       _proj: proj,
+      _events: events,
     }
     sessions.set(id, session)
     const agent = {
@@ -203,7 +222,8 @@ function createFakeContext() {
         if (!s) throw Object.assign(new Error('not found'), { code: 'SESSION_QUERY_SESSION_NOT_FOUND' })
         return {
           header: s.header,
-          events: s.snapshotEvents(),
+          events: [...s._events],
+          data: { readEvents: (from) => s.readEvents(from) },
           projections: { asOfSeq: s.seq - 1, values: s._proj },
           [Symbol.dispose]() {},
         }
@@ -554,4 +574,345 @@ test('approval and user-question waterfall races bridge vs web and fails closed 
     await bridge.close()
     await rm(dir, { recursive: true, force: true })
   }
+})
+
+test('model catalog prefers modelController (DSH 0.3) and falls back to sessionController (DSH 0.2)', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'feidex-dsh-catalog-'))
+  try {
+    // DSH 0.3 mounts `modelController.catalog`; the legacy Session method is gone.
+    const modernCtx = createFakeContext()
+    const calls = []
+    const modernCatalog = {
+      default: { provider: 'deepseek-account', model: 'deepseek-v4' },
+      routableProviders: ['deepseek-account'],
+      groups: [{ id: 'deepseek-account', name: 'DeepSeek', models: [{ id: 'deepseek-v4', name: 'DeepSeek V4' }] }],
+      failures: [],
+    }
+    delete modernCtx.sessionController.modelCatalog
+    const modernGet = modernCtx.get.bind(modernCtx)
+    modernCtx.get = key => (key === 'modelController'
+      ? { async catalog() { calls.push('modelController'); return modernCatalog } }
+      : modernGet(key))
+
+    const modernBridge = new FeidexBridge(modernCtx, { socketPath: join(dir, 'modern.sock') })
+    await modernBridge.start()
+    try {
+      const client = await connectClient(join(dir, 'modern.sock'))
+      try {
+        const init = await client.call('bridge/initialize')
+        assert.equal(init.capabilities.modelCatalog, true)
+        const catalog = await client.call('model/catalog')
+        assert.deepEqual(calls, ['modelController'])
+        assert.equal(catalog.groups[0].id, 'deepseek-account')
+        assert.deepEqual(catalog.default, modernCatalog.default)
+      } finally {
+        client.close()
+      }
+    } finally {
+      await modernBridge.close()
+    }
+
+    // DSH 0.2 has no modelController: the legacy Session Remote still answers.
+    const legacyCtx = createFakeContext()
+    const legacyBridge = new FeidexBridge(legacyCtx, { socketPath: join(dir, 'legacy.sock') })
+    await legacyBridge.start()
+    try {
+      const client = await connectClient(join(dir, 'legacy.sock'))
+      try {
+        const init = await client.call('bridge/initialize')
+        assert.equal(init.capabilities.modelCatalog, true)
+        const catalog = await client.call('model/catalog')
+        assert.equal(catalog.groups[0].id, 'deepseek-account')
+      } finally {
+        client.close()
+      }
+    } finally {
+      await legacyBridge.close()
+    }
+
+    // Neither source: the capability reports off and the call fails loudly.
+    const bareCtx = createFakeContext()
+    delete bareCtx.sessionController.modelCatalog
+    const bareBridge = new FeidexBridge(bareCtx, { socketPath: join(dir, 'bare.sock') })
+    await bareBridge.start()
+    try {
+      const client = await connectClient(join(dir, 'bare.sock'))
+      try {
+        const init = await client.call('bridge/initialize')
+        assert.equal(init.capabilities.modelCatalog, false)
+        await assert.rejects(
+          () => client.call('model/catalog'),
+          err => err.rpcError?.code === -32000 && /model catalog service is unavailable/.test(err.rpcError.message),
+        )
+      } finally {
+        client.close()
+      }
+    } finally {
+      await bareBridge.close()
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('turn position reads the projection and history reads use readEvents on a 0.3 Host', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'feidex-dsh-events-'))
+  const ctx = createFakeContext()
+  const { session } = ctx._makeSession('session-events', '/workspace/demo')
+  session.append('turn/start', { turn: 1 })
+  session.append('user/message', { id: 'm1', content: [{ type: 'text', text: 'hello' }], source: { kind: 'user' } })
+  session.append('turn/end', { turn: 1 })
+  session.append('turn/start', { turn: 2 })
+
+  const bridge = new FeidexBridge(ctx, { socketPath: join(dir, 'bridge.sock') })
+  await bridge.start()
+  try {
+    const client = await connectClient(join(dir, 'bridge.sock'))
+    try {
+      const status = await client.call('session/status', { sessionId: 'session-events' })
+      assert.equal(status.openTurn, 2)
+      assert.equal(session.snapshotEventsCalls, 0, 'open turn must not scan the event log')
+      assert.equal(session.readEventsCalls, 0, 'session/status must not read events')
+
+      // Subscribing without afterSeq must not read history at all.
+      const freshSub = await client.call('session/subscribe', { sessionId: 'session-events' })
+      assert.equal(freshSub.openTurn, 2)
+      assert.equal(freshSub.cursor, 3)
+      assert.equal(session.readEventsCalls, 0, 'subscribe without afterSeq must not scan history')
+      await client.call('session/unsubscribe', { sessionId: 'session-events' })
+
+      const read = await client.call('session/read', { sessionId: 'session-events', afterSeq: 0 })
+      assert.deepEqual(read.events.map(ev => ev.seq), [1, 2, 3])
+      assert.deepEqual(session.readEventsFrom, [1])
+
+      // Reading past the cursor must skip readEvents altogether.
+      const caughtUpRead = await client.call('session/read', { sessionId: 'session-events', afterSeq: 3 })
+      assert.deepEqual(caughtUpRead.events, [])
+      assert.equal(caughtUpRead.cursor, 3)
+      assert.equal(session.readEventsCalls, 1)
+
+      const sub = await client.call('session/subscribe', { sessionId: 'session-events', afterSeq: 2 })
+      assert.equal(sub.openTurn, 2)
+      await client.waitNotification(n => n.method === 'session/event' && n.params.seq === 3)
+      assert.deepEqual(session.readEventsFrom, [1, 3], 'subscribe replay reads only from afterSeq + 1')
+
+      assert.ok(session.readEventsCalls > 0, 'history must come from readEvents')
+      assert.equal(session.snapshotEventsCalls, 0, 'snapshotEvents is the deprecated 0.2 reader')
+    } finally {
+      client.close()
+    }
+  } finally {
+    await bridge.close()
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('a 0.2 Host without readEvents still serves history through snapshotEvents', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'feidex-dsh-legacy-read-'))
+  const ctx = createFakeContext()
+  const { session } = ctx._makeSession('session-legacy', '/workspace/demo')
+  session.append('turn/start', { turn: 1 })
+  session.append('user/message', { id: 'm1', content: [{ type: 'text', text: 'hello' }], source: { kind: 'user' } })
+  delete session.readEvents
+  delete session._proj.turnBoundary
+  const observe = ctx.sessionQuery.observeSession
+  ctx.sessionQuery.observeSession = async (sessionId, options) => {
+    const observation = await observe(sessionId, options)
+    delete observation.data
+    return observation
+  }
+
+  const bridge = new FeidexBridge(ctx, { socketPath: join(dir, 'bridge.sock') })
+  await bridge.start()
+  try {
+    const client = await connectClient(join(dir, 'bridge.sock'))
+    try {
+      const status = await client.call('session/status', { sessionId: 'session-legacy' })
+      assert.equal(status.openTurn, 1, 'no projection: the bridge folds the events itself')
+
+      const read = await client.call('session/read', { sessionId: 'session-legacy' })
+      assert.equal(read.events.length, 2)
+
+      const sub = await client.call('session/subscribe', { sessionId: 'session-legacy', afterSeq: 0 })
+      assert.equal(sub.openTurn, 1)
+      assert.ok(session.snapshotEventsCalls > 0, 'the 0.2 fallback reads events synchronously')
+    } finally {
+      client.close()
+    }
+  } finally {
+    await bridge.close()
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('approval details come from the live tool-call cache, and fall back to a bounded read', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'feidex-dsh-toolcall-'))
+
+  // Cached: the bridge saw the call on its live stream before the approval ran.
+  const cachedCtx = createFakeContext()
+  const { session: cachedSession, agent: cachedAgent } = cachedCtx._makeSession('session-cached', '/workspace/demo')
+  const cachedBridge = new FeidexBridge(cachedCtx, { socketPath: join(dir, 'cached.sock') })
+  await cachedBridge.start()
+  try {
+    const client = await connectClient(join(dir, 'cached.sock'))
+    try {
+      await client.call('session/subscribe', { sessionId: 'session-cached' })
+      cachedSession.append('turn/start', { turn: 1 })
+      cachedSession.append('tool/call', { turn: 1, step: 1, callId: 'call-cached', name: 'bash', arguments: '{"command":"ls"}' })
+      const readsBeforeApproval = cachedSession.readEventsCalls
+      const promise = cachedCtx._waterfall('approval/request', { agent: cachedAgent, toolName: 'bash', callId: 'call-cached' }, () => 'unavailable')
+      const notif = await client.waitNotification(n => n.method === 'interaction/request')
+      assert.equal(notif.params.toolArguments, '{"command":"ls"}')
+      assert.equal(notif.params.turn, 1)
+      assert.equal(cachedSession.readEventsCalls, readsBeforeApproval, 'a cached call needs no history read')
+      await client.call('interaction/reply', { requestId: notif.params.requestId, outcome: 'allowed-once' })
+      assert.equal(await promise, 'allowed-once')
+    } finally {
+      client.close()
+    }
+  } finally {
+    await cachedBridge.close()
+  }
+
+  // Cold bridge: the call predates the bridge, so it reads from the open turn only.
+  const coldCtx = createFakeContext()
+  const { session: coldSession, agent: coldAgent } = coldCtx._makeSession('session-cold', '/workspace/demo')
+  coldSession.append('turn/start', { turn: 1 })
+  coldSession.append('turn/end', { turn: 1 })
+  coldSession.append('turn/start', { turn: 2 })
+  const openTurnStartSeq = coldSession._proj.turnBoundary.openTurnStartSeq
+  coldSession.append('tool/call', { turn: 2, step: 1, callId: 'call-cold', name: 'bash', arguments: '{"command":"pwd"}' })
+  const coldBridge = new FeidexBridge(coldCtx, { socketPath: join(dir, 'cold.sock') })
+  await coldBridge.start()
+  try {
+    const client = await connectClient(join(dir, 'cold.sock'))
+    try {
+      await client.call('session/subscribe', { sessionId: 'session-cold' })
+      coldSession.readEventsFrom.length = 0
+      const promise = coldCtx._waterfall('approval/request', { agent: coldAgent, toolName: 'bash', callId: 'call-cold' }, () => 'unavailable')
+      const notif = await client.waitNotification(n => n.method === 'interaction/request')
+      assert.equal(notif.params.toolArguments, '{"command":"pwd"}')
+      assert.equal(notif.params.turn, 2)
+      assert.deepEqual(coldSession.readEventsFrom, [openTurnStartSeq], 'the fallback read starts at the open turn')
+      await client.call('interaction/reply', { requestId: notif.params.requestId, outcome: 'rejected' })
+      assert.equal(await promise, 'rejected')
+    } finally {
+      client.close()
+    }
+  } finally {
+    await coldBridge.close()
+  }
+
+  await rm(dir, { recursive: true, force: true })
+})
+
+test('cold session/read bounds observation reads and turnPosition prefers agents.turnBoundaryOf', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'feidex-dsh-cold-read-'))
+  const ctx = createFakeContext()
+  const { session } = ctx._makeSession('session-cold-obs', '/workspace/demo')
+  session.append('turn/start', { turn: 1 })
+  session.append('user/message', { id: 'm1', content: [{ type: 'text', text: 'hello' }], source: { kind: 'user' } })
+  session.append('turn/end', { turn: 1 })
+  session.append('turn/start', { turn: 2 })
+
+  let turnBoundaryOfCalls = 0
+  ctx.agents.turnBoundaryOf = (s) => {
+    turnBoundaryOfCalls += 1
+    return s._proj.turnBoundary
+  }
+  let projectionSnapshots = 0
+  const origSnapshot = ctx.sessionProjections.snapshot
+  ctx.sessionProjections.snapshot = (s) => {
+    projectionSnapshots += 1
+    return origSnapshot(s)
+  }
+
+  const bridge = new FeidexBridge(ctx, { socketPath: join(dir, 'bridge.sock') })
+  await bridge.start()
+  try {
+    const client = await connectClient(join(dir, 'bridge.sock'))
+    try {
+      const status = await client.call('session/status', { sessionId: 'session-cold-obs' })
+      assert.equal(status.openTurn, 2)
+      assert.equal(turnBoundaryOfCalls, 1)
+      assert.equal(projectionSnapshots, 0, 'turnBoundaryOf avoids snapshotting every projection')
+
+      // Evict from live sessions map so session/read hits the cold observeSession path.
+      const savedSession = ctx.sessions.get('session-cold-obs')
+      ctx.sessions.delete('session-cold-obs')
+      ctx.sessionQuery.observeSession = async () => ({
+        header: savedSession.header,
+        cursor: savedSession.seq - 1,
+        data: { readEvents: (from) => savedSession.readEvents(from) },
+        projections: { asOfSeq: savedSession.seq - 1, values: savedSession._proj },
+        [Symbol.dispose]() {},
+      })
+
+      const delta = await client.call('session/read', { sessionId: 'session-cold-obs', afterSeq: 1 })
+      assert.deepEqual(delta.events.map(ev => ev.seq), [2, 3])
+      assert.equal(delta.cursor, 3)
+      assert.deepEqual(savedSession.readEventsFrom, [2])
+
+      const caughtUp = await client.call('session/read', { sessionId: 'session-cold-obs', afterSeq: 3 })
+      assert.deepEqual(caughtUp.events, [])
+      assert.equal(caughtUp.cursor, 3)
+      assert.equal(savedSession.readEventsCalls, 1, 'cold read at cursor must not call readEvents')
+    } finally {
+      client.close()
+    }
+  } finally {
+    await bridge.close()
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('approval waterfall handles bridge close and subscriber disconnect during async tool-call lookup', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'feidex-dsh-approval-race-'))
+
+  // 1. Bridge closes while readEvents is in flight -> resolves 'cancelled', never hangs.
+  {
+    const ctx = createFakeContext()
+    const { session, agent } = ctx._makeSession('session-close-race', '/workspace/demo')
+    session.append('turn/start', { turn: 1 })
+    let releaseRead
+    session.readEvents = () => new Promise((resolve) => { releaseRead = () => resolve([]) })
+    const bridge = new FeidexBridge(ctx, { socketPath: join(dir, 'close.sock') })
+    await bridge.start()
+    const client = await connectClient(join(dir, 'close.sock'))
+    await client.call('session/subscribe', { sessionId: 'session-close-race' })
+
+    const outcomePromise = ctx._waterfall('approval/request', { agent, toolName: 'bash', callId: 'call-missing' }, () => 'unavailable')
+    await new Promise(r => setTimeout(r, 10))
+    const closePromise = bridge.close()
+    releaseRead()
+    assert.equal(await outcomePromise, 'cancelled')
+    await closePromise
+    client.close()
+  }
+
+  // 2. Last subscriber disconnects while readEvents is in flight -> delegates to next().
+  {
+    const ctx = createFakeContext()
+    const { session, agent } = ctx._makeSession('session-disc-race', '/workspace/demo')
+    session.append('turn/start', { turn: 1 })
+    let releaseRead
+    session.readEvents = () => new Promise((resolve) => { releaseRead = () => resolve([]) })
+    const bridge = new FeidexBridge(ctx, { socketPath: join(dir, 'disc.sock') })
+    await bridge.start()
+    try {
+      const client = await connectClient(join(dir, 'disc.sock'))
+      await client.call('session/subscribe', { sessionId: 'session-disc-race' })
+
+      const outcomePromise = ctx._waterfall('approval/request', { agent, toolName: 'bash', callId: 'call-missing' }, () => 'web-fallback')
+      await new Promise(r => setTimeout(r, 10))
+      client.close()
+      await new Promise(r => setTimeout(r, 20))
+      releaseRead()
+      assert.equal(await outcomePromise, 'web-fallback')
+    } finally {
+      await bridge.close()
+    }
+  }
+
+  await rm(dir, { recursive: true, force: true })
 })
