@@ -66,7 +66,7 @@ func (s ViewService) Snapshot(key string) View {
 		return View{}
 	}
 	source := s.Repository.WorkspaceViewSource(s.Frontend, key)
-	view := View{Backend: source.Backend, ClaudePermissionMode: source.ClaudePermissionMode, ClaudeBypassEnabled: source.ClaudeBypassEnabled, DSHPermissionMode: source.DSHPermissionMode, DSHPermissionOptions: append([]domain.SettingOption(nil), source.DSHPermissionOptions...), AGYPermissionMode: source.AGYPermissionMode, Workspaces: append([]domain.Workspace(nil), source.Workspaces...), Group: source.Group, CloneRoot: "/", CloneParent: source.ConfigDirectory}
+	view := View{Backend: source.Backend, ClaudePermissionMode: source.ClaudePermissionMode, ClaudeBypassEnabled: source.ClaudeBypassEnabled, DSHPermissionMode: source.DSHPermissionMode, DSHPermissionOptions: append([]domain.SettingOption(nil), source.DSHPermissionOptions...), AGYPermissionMode: source.AGYPermissionMode, Workspaces: SortByName(source.Workspaces), Group: source.Group, CloneRoot: "/", CloneParent: source.ConfigDirectory}
 	view.ConfigActions = WorkspaceConfigActions(view.Backend)
 	if view.CloneParent == "" {
 		view.CloneParent = "."
@@ -170,6 +170,25 @@ func (v View) DeleteTarget(id string) (*domain.Workspace, error) {
 		}
 	}
 	return nil, fmt.Errorf("workspace %q 不存在", id)
+}
+
+// SortByName returns workspaces ordered by display name (Name, falling back to
+// ID), case-insensitively, with ID as the deterministic tie-breaker. Every
+// workspace list selector uses this order so users can find an entry by name.
+func SortByName(workspaces []domain.Workspace) []domain.Workspace {
+	result := append([]domain.Workspace(nil), workspaces...)
+	sort.SliceStable(result, func(i, j int) bool {
+		return workspaceSortKey(result[i]) < workspaceSortKey(result[j])
+	})
+	return result
+}
+
+func workspaceSortKey(ws domain.Workspace) string {
+	name := strings.TrimSpace(ws.Name)
+	if name == "" {
+		name = strings.TrimSpace(ws.ID)
+	}
+	return strings.ToLower(name) + "\x00" + strings.ToLower(strings.TrimSpace(ws.ID))
 }
 
 func SortByRecent(workspaces []domain.Workspace, recent []string) []domain.Workspace {

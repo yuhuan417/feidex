@@ -8,6 +8,7 @@ import (
 	catalog "feidex/internal/domain/modelconfig"
 	domainsubmission "feidex/internal/domain/submission"
 	"feidex/internal/textutil"
+	"slices"
 
 	appapprovalview "feidex/internal/adapter/feishu/approvalview"
 	"feidex/internal/adapter/feishu/attachments"
@@ -4010,4 +4011,72 @@ func cardHasActionForTest(card map[string]any, action string) bool {
 		}
 	}
 	return false
+}
+
+// Every workspace list control orders entries by display name so switching and
+// deleting stay easy to scan regardless of config order.
+func TestWorkspaceListSelectorsSortByName(t *testing.T) {
+	a, _, _ := newTestApp(t)
+	a.cfg.Workspaces = []config.Workspace{
+		{ID: "z", Name: "zeta", Cwd: t.TempDir(), ApprovalPolicy: "on-request", SandboxMode: "workspace-write"},
+		{ID: "b", Name: "alpha", Cwd: t.TempDir(), ApprovalPolicy: "on-request", SandboxMode: "workspace-write"},
+		{ID: "m", Cwd: t.TempDir(), ApprovalPolicy: "on-request", SandboxMode: "workspace-write"},
+		{ID: "a", Name: "Alpha", Cwd: t.TempDir(), ApprovalPolicy: "on-request", SandboxMode: "workspace-write"},
+	}
+	msg := &feishu.InboundMessage{ChatType: "p2p", ChatID: "chat-sort", MessageID: "msg-sort", UserID: "user-1"}
+	sessionKey := a.configView().makeSessionKey(msg)
+	if err := a.State().SaveSession(&conversation.Session{Key: sessionKey, ChatType: msg.ChatType, ChatID: msg.ChatID, WorkspaceID: "a"}); err != nil {
+		t.Fatalf("SaveSession() error = %v", err)
+	}
+
+	menu := a.bindings.WorkspacePresentation.RenderWorkspaceMenuCard(sessionKey)
+	menuSelects := cardSelectStaticForTest(menu)
+	if len(menuSelects) != 1 {
+		t.Fatalf("workspace menu selects = %d, want 1", len(menuSelects))
+	}
+	menuOptions, _ := menuSelects[0]["options"].([]map[string]any)
+	var got []string
+	for _, option := range menuOptions {
+		value, _ := option["value"].(string)
+		got = append(got, value)
+	}
+	if want := []string{"a", "b", "m", "z"}; !slices.Equal(got, want) {
+		t.Fatalf("workspace menu order = %v, want %v", got, want)
+	}
+
+	choose := a.bindings.WorkspacePresentation.RenderWorkspaceChooseCard(sessionKey)
+	got = nil
+	for _, button := range cardButtonsForTest(choose) {
+		value, _ := button["value"].(map[string]any)
+		if value == nil {
+			behaviors, _ := button["behaviors"].([]map[string]any)
+			if len(behaviors) > 0 {
+				value, _ = behaviors[0]["value"].(map[string]any)
+			}
+		}
+		if id, _ := value["workspace_id"].(string); id != "" {
+			got = append(got, id)
+		}
+	}
+	if want := []string{"a", "b", "m", "z"}; !slices.Equal(got, want) {
+		t.Fatalf("workspace choose order = %v, want %v", got, want)
+	}
+
+	deleteCard, err := a.bindings.WorkspacePresentation.RenderWorkspaceDeleteMenuCard(sessionKey)
+	if err != nil {
+		t.Fatalf("RenderWorkspaceDeleteMenuCard() error = %v", err)
+	}
+	deleteSelects := cardSelectStaticForTest(deleteCard)
+	if len(deleteSelects) != 1 {
+		t.Fatalf("workspace delete selects = %d, want 1", len(deleteSelects))
+	}
+	deleteOptions, _ := deleteSelects[0]["options"].([]map[string]any)
+	got = nil
+	for _, option := range deleteOptions {
+		value, _ := option["value"].(string)
+		got = append(got, value)
+	}
+	if want := []string{"b", "m", "z"}; !slices.Equal(got, want) {
+		t.Fatalf("workspace delete order = %v, want %v", got, want)
+	}
 }

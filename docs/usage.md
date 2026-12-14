@@ -254,7 +254,7 @@
   - 基于当前选中的本机 Git workspace 创建 worktree；可从工作区菜单直接打开，也可用命令打开
   - 不填参数时，会按 bot 显示名和基准项目名自动预填分支名、workspace_id 和目录名
 - `/workspace choose`
-  - 按钮式工作区选择器（按最近使用排序）
+  - 按钮式工作区选择器（按名称排序）
   - 在群聊中，作为当前 bot 在本群的 workspace 选择器
 - `/workspace unbind`
   - 仅在群聊中解除当前 bot 在本群的 workspace 绑定

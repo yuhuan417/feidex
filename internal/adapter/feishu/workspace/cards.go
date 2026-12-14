@@ -684,10 +684,11 @@ func (s *RenderService) RenderWorkspaceMenuCard(view appselection.View, sessionK
 	}.Render()
 }
 
-// RenderWorkspaceChooseCard renders the workspace choose card with buttons sorted by recently used.
+// RenderWorkspaceChooseCard renders the workspace choose card with buttons in
+// display-name order so the list is easy to scan.
 func (s *RenderService) RenderWorkspaceChooseCard(view appselection.View, sessionKey string) map[string]any {
 	currentID := view.CurrentID
-	sorted := view.RecentWorkspaces
+	sorted := view.Workspaces
 
 	card := appcards.NewMarkdownBodyCard("选择工作区", "blue")
 	buttons := make([]feishu.Button, 0, len(sorted))

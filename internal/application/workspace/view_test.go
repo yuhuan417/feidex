@@ -103,3 +103,32 @@ func TestWorkspaceSettingsViewCapabilitiesAndClaudeBypass(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkspaceViewSortsWorkspaceListsByDisplayName(t *testing.T) {
+	source := ViewSource{Backend: "codex", Workspaces: []domain.Workspace{
+		{ID: "z", Name: "zeta"},
+		{ID: "b", Name: "alpha"},
+		{ID: "m"},
+		{ID: "a", Name: "Alpha"},
+	}, Selection: &conversation.Session{WorkspaceID: "a"}}
+	view := (ViewService{Repository: viewSourceFixture{source}}).Snapshot("session")
+	var got []string
+	for _, ws := range view.Workspaces {
+		got = append(got, ws.ID)
+	}
+	want := []string{"a", "b", "m", "z"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("workspace order = %v, want %v", got, want)
+	}
+	got = nil
+	for _, ws := range view.DeletableWorkspaces {
+		got = append(got, ws.ID)
+	}
+	want = []string{"b", "m", "z"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("deletable workspace order = %v, want %v", got, want)
+	}
+	if source.Workspaces[0].ID != "z" {
+		t.Fatalf("view sort mutated configuration order: %+v", source.Workspaces)
+	}
+}
