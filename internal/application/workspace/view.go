@@ -45,7 +45,6 @@ type View struct {
 	Current              *domain.Workspace
 	SettingsWorkspace    *domain.Workspace
 	Workspaces           []domain.Workspace
-	RecentWorkspaces     []domain.Workspace
 	DeletableWorkspaces  []domain.Workspace
 	Group                bool
 	Unbound              bool
@@ -110,14 +109,6 @@ func (s ViewService) Snapshot(key string) View {
 	if view.Current != nil && strings.TrimSpace(view.Current.Cwd) != "" {
 		view.CloneParent = filepath.Dir(strings.TrimSpace(view.Current.Cwd))
 	}
-	var recent []string
-	if source.Selection != nil {
-		recent = source.Selection.RecentWorkspaceIDs
-	}
-	if len(recent) == 0 && source.Session != nil {
-		recent = source.Session.RecentWorkspaceIDs
-	}
-	view.RecentWorkspaces = SortByRecent(view.Workspaces, recent)
 	return view
 }
 
@@ -178,40 +169,25 @@ func (v View) DeleteTarget(id string) (*domain.Workspace, error) {
 func SortByName(workspaces []domain.Workspace) []domain.Workspace {
 	result := append([]domain.Workspace(nil), workspaces...)
 	sort.SliceStable(result, func(i, j int) bool {
-		return workspaceSortKey(result[i]) < workspaceSortKey(result[j])
+		return compareWorkspaceByName(result[i], result[j]) < 0
 	})
 	return result
 }
 
-func workspaceSortKey(ws domain.Workspace) string {
-	name := strings.TrimSpace(ws.Name)
-	if name == "" {
-		name = strings.TrimSpace(ws.ID)
+func compareWorkspaceByName(a, b domain.Workspace) int {
+	aID, bID := strings.TrimSpace(a.ID), strings.TrimSpace(b.ID)
+	aName, bName := strings.TrimSpace(a.Name), strings.TrimSpace(b.Name)
+	if aName == "" {
+		aName = aID
 	}
-	return strings.ToLower(name) + "\x00" + strings.ToLower(strings.TrimSpace(ws.ID))
-}
-
-func SortByRecent(workspaces []domain.Workspace, recent []string) []domain.Workspace {
-	rank := make(map[string]int, len(recent))
-	for i, id := range recent {
-		if _, exists := rank[id]; !exists {
-			rank[id] = i
-		}
+	if bName == "" {
+		bName = bID
 	}
-	result := append([]domain.Workspace(nil), workspaces...)
-	sort.SliceStable(result, func(i, j int) bool {
-		ri, iok := rank[result[i].ID]
-		rj, jok := rank[result[j].ID]
-		if iok && jok {
-			return ri < rj
-		}
-		if iok {
-			return true
-		}
-		if jok {
-			return false
-		}
-		return result[i].ID < result[j].ID
-	})
-	return result
+	if c := strings.Compare(strings.ToLower(aName), strings.ToLower(bName)); c != 0 {
+		return c
+	}
+	if c := strings.Compare(strings.ToLower(aID), strings.ToLower(bID)); c != 0 {
+		return c
+	}
+	return strings.Compare(aID, bID)
 }

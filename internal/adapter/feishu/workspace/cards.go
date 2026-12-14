@@ -393,7 +393,7 @@ func (s *RenderService) RenderWorkspaceWorktreeCard(view appselection.View, sess
 		if id == "" {
 			continue
 		}
-		label := id
+		label := workspaceDisplayLabel(ws)
 		if id == baseWorkspaceID {
 			label = "当前 · " + label
 			seenBase = true
@@ -609,9 +609,9 @@ func (s *RenderService) RenderWorkspaceMenuCard(view appselection.View, sessionK
 	workspaces := view.Workspaces
 	selectOptions := make([]appcards.SelectStaticOption, 0, len(workspaces))
 	for _, ws := range workspaces {
-		label := ws.ID
+		label := workspaceDisplayLabel(ws)
 		if ws.ID == currentID {
-			label = "当前 · " + ws.ID
+			label = "当前 · " + label
 		}
 		selectOptions = append(selectOptions, appcards.SelectStaticOption{
 			Text:  label,
@@ -693,9 +693,9 @@ func (s *RenderService) RenderWorkspaceChooseCard(view appselection.View, sessio
 	card := appcards.NewMarkdownBodyCard("选择工作区", "blue")
 	buttons := make([]feishu.Button, 0, len(sorted))
 	for _, ws := range sorted {
-		label := ws.ID
+		label := workspaceDisplayLabel(ws)
 		if ws.ID == currentID {
-			label = ws.ID + " (当前)"
+			label = label + " (当前)"
 		}
 		btnType := "default"
 		if ws.ID == currentID {
@@ -733,10 +733,7 @@ func (s *RenderService) RenderWorkspaceDeleteMenuCard(view appselection.View, se
 	}
 	deleteOptions := make([]appcards.SelectStaticOption, 0, len(workspaces))
 	for _, ws := range view.DeletableWorkspaces {
-		label := ws.ID
-		if name := strings.TrimSpace(ws.Name); name != "" && name != ws.ID {
-			label = name + " · " + ws.ID
-		}
+		label := workspaceDisplayLabel(ws)
 		label += " · " + strings.TrimSpace(ws.Cwd)
 		deleteOptions = append(deleteOptions, appcards.SelectStaticOption{
 			Text:  label,
@@ -870,4 +867,15 @@ func (s *RenderService) RenderWorkspaceDeleteConfirmCard(sessionKey string, ws d
 		Body:    strings.Join(body, "\n"),
 		Buttons: buttons,
 	}.Render(), nil
+}
+
+// workspaceDisplayLabel formats a workspace option/button label so its leading
+// text matches SortByName (Name when distinct from ID, otherwise ID).
+func workspaceDisplayLabel(ws domain.Workspace) string {
+	id := strings.TrimSpace(ws.ID)
+	name := strings.TrimSpace(ws.Name)
+	if name != "" && !strings.EqualFold(name, id) {
+		return name + " · " + id
+	}
+	return id
 }

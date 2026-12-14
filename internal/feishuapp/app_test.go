@@ -4036,16 +4036,24 @@ func TestWorkspaceListSelectorsSortByName(t *testing.T) {
 	}
 	menuOptions, _ := menuSelects[0]["options"].([]map[string]any)
 	var got []string
+	var menuLabels []string
 	for _, option := range menuOptions {
 		value, _ := option["value"].(string)
 		got = append(got, value)
+		text, _ := option["text"].(map[string]any)
+		label, _ := text["content"].(string)
+		menuLabels = append(menuLabels, label)
 	}
 	if want := []string{"a", "b", "m", "z"}; !slices.Equal(got, want) {
 		t.Fatalf("workspace menu order = %v, want %v", got, want)
 	}
+	if wantLabels := []string{"当前 · Alpha · a", "alpha · b", "m", "zeta · z"}; !slices.Equal(menuLabels, wantLabels) {
+		t.Fatalf("workspace menu labels = %v, want %v", menuLabels, wantLabels)
+	}
 
 	choose := a.bindings.WorkspacePresentation.RenderWorkspaceChooseCard(sessionKey)
 	got = nil
+	var chooseLabels []string
 	for _, button := range cardButtonsForTest(choose) {
 		value, _ := button["value"].(map[string]any)
 		if value == nil {
@@ -4056,10 +4064,16 @@ func TestWorkspaceListSelectorsSortByName(t *testing.T) {
 		}
 		if id, _ := value["workspace_id"].(string); id != "" {
 			got = append(got, id)
+			text, _ := button["text"].(map[string]any)
+			label, _ := text["content"].(string)
+			chooseLabels = append(chooseLabels, label)
 		}
 	}
 	if want := []string{"a", "b", "m", "z"}; !slices.Equal(got, want) {
 		t.Fatalf("workspace choose order = %v, want %v", got, want)
+	}
+	if wantLabels := []string{"Alpha · a (当前)", "alpha · b", "m", "zeta · z"}; !slices.Equal(chooseLabels, wantLabels) {
+		t.Fatalf("workspace choose labels = %v, want %v", chooseLabels, wantLabels)
 	}
 
 	deleteCard, err := a.bindings.WorkspacePresentation.RenderWorkspaceDeleteMenuCard(sessionKey)
@@ -4078,5 +4092,40 @@ func TestWorkspaceListSelectorsSortByName(t *testing.T) {
 	}
 	if want := []string{"b", "m", "z"}; !slices.Equal(got, want) {
 		t.Fatalf("workspace delete order = %v, want %v", got, want)
+	}
+
+	worktreeCard := a.bindings.WorkspacePresentation.RenderWorkspaceWorktreeCard(sessionKey, "req-sort", appworkspacecmd.WorktreePayload{BaseWorkspaceID: "a"})
+	var worktreeSelects []map[string]any
+	for _, elem := range cardElementsForTest(worktreeCard) {
+		if tag, _ := elem["tag"].(string); tag == "select_static" {
+			worktreeSelects = append(worktreeSelects, elem)
+			continue
+		}
+		if nested, ok := elem["elements"].([]map[string]any); ok {
+			for _, child := range nested {
+				if tag, _ := child["tag"].(string); tag == "select_static" {
+					worktreeSelects = append(worktreeSelects, child)
+				}
+			}
+		}
+	}
+	if len(worktreeSelects) != 1 {
+		t.Fatalf("workspace worktree selects = %d, want 1", len(worktreeSelects))
+	}
+	worktreeOptions, _ := worktreeSelects[0]["options"].([]map[string]any)
+	got = nil
+	var worktreeLabels []string
+	for _, option := range worktreeOptions {
+		value, _ := option["value"].(string)
+		got = append(got, value)
+		text, _ := option["text"].(map[string]any)
+		label, _ := text["content"].(string)
+		worktreeLabels = append(worktreeLabels, label)
+	}
+	if want := []string{"a", "b", "m", "z"}; !slices.Equal(got, want) {
+		t.Fatalf("workspace worktree order = %v, want %v", got, want)
+	}
+	if !strings.HasPrefix(worktreeLabels[0], "当前 · Alpha · a · ") || !strings.HasPrefix(worktreeLabels[1], "alpha · b · ") || !strings.HasPrefix(worktreeLabels[2], "m · ") || !strings.HasPrefix(worktreeLabels[3], "zeta · z · ") {
+		t.Fatalf("workspace worktree labels = %v, want Name · ID prefixes", worktreeLabels)
 	}
 }

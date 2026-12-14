@@ -50,15 +50,15 @@ func TestWorkspaceViewKeepsGroupBindingSeparateFromPrivateDefaults(t *testing.T)
 	}
 }
 
-func TestWorkspaceViewPrivateSelectionAndRecentOrder(t *testing.T) {
+func TestWorkspaceViewPrivateSelectionPrecedence(t *testing.T) {
 	source := ViewSource{Backend: "codex", Workspaces: []domain.Workspace{{ID: "first"}, {ID: "profile"}, {ID: "selected"}},
-		Session: &conversation.Session{ChatType: "p2p", WorkspaceID: "first", RecentWorkspaceIDs: []string{"first"}},
-		Profile: &routing.BotProfile{WorkspaceID: "profile"}, Selection: &conversation.Session{WorkspaceID: "selected", RecentWorkspaceIDs: []string{"profile", "selected", "profile"}},
+		Session: &conversation.Session{ChatType: "p2p", WorkspaceID: "first"},
+		Profile: &routing.BotProfile{WorkspaceID: "profile"}, Selection: &conversation.Session{WorkspaceID: "selected"},
 	}
 	service := ViewService{Repository: viewSourceFixture{source}}
 	view := service.Snapshot("session")
-	if view.CurrentID != "selected" || view.RecentWorkspaces[0].ID != "profile" || view.RecentWorkspaces[1].ID != "selected" {
-		t.Fatalf("selection/recent view: %+v", view)
+	if view.CurrentID != "selected" {
+		t.Fatalf("selection view CurrentID = %q, want selected", view.CurrentID)
 	}
 	if len(view.DeletableWorkspaces) != 2 {
 		t.Fatalf("delete options: %+v", view.DeletableWorkspaces)
@@ -110,13 +110,14 @@ func TestWorkspaceViewSortsWorkspaceListsByDisplayName(t *testing.T) {
 		{ID: "b", Name: "alpha"},
 		{ID: "m"},
 		{ID: "a", Name: "Alpha"},
+		{ID: "B", Name: "alpha"},
 	}, Selection: &conversation.Session{WorkspaceID: "a"}}
 	view := (ViewService{Repository: viewSourceFixture{source}}).Snapshot("session")
 	var got []string
 	for _, ws := range view.Workspaces {
 		got = append(got, ws.ID)
 	}
-	want := []string{"a", "b", "m", "z"}
+	want := []string{"a", "B", "b", "m", "z"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("workspace order = %v, want %v", got, want)
 	}
@@ -124,7 +125,7 @@ func TestWorkspaceViewSortsWorkspaceListsByDisplayName(t *testing.T) {
 	for _, ws := range view.DeletableWorkspaces {
 		got = append(got, ws.ID)
 	}
-	want = []string{"b", "m", "z"}
+	want = []string{"B", "b", "m", "z"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("deletable workspace order = %v, want %v", got, want)
 	}
