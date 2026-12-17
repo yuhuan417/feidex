@@ -379,10 +379,6 @@ func (s *Service) Close() error {
 	return nil
 }
 
-func (s *Service) handleTransportFailure(err error) {
-	s.handleTransportFailureFor(nil, err)
-}
-
 func (s *Service) handleTransportFailureFor(client *dshrpc.Client, err error) {
 	s.mu.Lock()
 	if s.closed {

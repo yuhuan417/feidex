@@ -121,8 +121,15 @@ func (m *Manager) Probe(ctx context.Context) (Probe, error) {
 	return probe, nil
 }
 
+func (m *Manager) resolveCommandForExec(ctx context.Context) (command, commandPath string, err error) {
+	if m.spec.ResolveCommand != nil {
+		return m.resolveCommand(ctx)
+	}
+	return m.commandOrDefault(), "", nil
+}
+
 func (m *Manager) LatestVersion(ctx context.Context) (string, error) {
-	command, commandPath, err := m.resolveCommand(ctx)
+	command, commandPath, err := m.resolveCommandForExec(ctx)
 	if err != nil {
 		return "", fmt.Errorf("检查 %s 自升级命令失败: %w", m.spec.Name, err)
 	}
@@ -155,7 +162,7 @@ func (m *Manager) InstallVersion(ctx context.Context, version string) error {
 	if version != "" && version != selfUpdateTargetLatest {
 		return fmt.Errorf("%s 自升级不支持指定版本 %q", m.spec.Name, version)
 	}
-	command, commandPath, err := m.resolveCommand(ctx)
+	command, commandPath, err := m.resolveCommandForExec(ctx)
 	if err != nil {
 		return err
 	}
@@ -174,7 +181,7 @@ func (m *Manager) InstallVersion(ctx context.Context, version string) error {
 }
 
 func (m *Manager) currentVersion(ctx context.Context) (string, error) {
-	command, commandPath, err := m.resolveCommand(ctx)
+	command, commandPath, err := m.resolveCommandForExec(ctx)
 	if err != nil {
 		return "", fmt.Errorf("读取当前版本失败: %w", err)
 	}
