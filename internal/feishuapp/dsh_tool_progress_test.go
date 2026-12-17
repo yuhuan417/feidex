@@ -33,22 +33,33 @@ func TestCompleteTurnItemProgressModeShowsDSHCommandDescription(t *testing.T) {
 	if got := cardHeaderTitle(t, ff.replyCards[0]); !strings.Contains(got, turn.QuietWorkingCardTitle) {
 		t.Fatalf("working card title = %q, want to contain %q", got, turn.QuietWorkingCardTitle)
 	}
-	if body := cardMarkdownContent(t, ff.replyCards[0]); !strings.Contains(body, "Run: Run the app package tests") {
+	if body := cardMarkdownContent(t, ff.replyCards[0]); !strings.Contains(body, "Run the app package tests") || strings.Contains(body, "Run: Run") {
 		t.Fatalf("working card body after command = %q", body)
 	}
 
 	a.bindings.TurnPresentation.CompleteTurnItem(context.Background(), "thread-1", "turn-1", "call-2", turnitem.NewProtocolItemWithID("call-2", map[string]any{
 		"id":          "call-2",
 		"type":        "command_execution",
-		"command":     "git status --short",
-		"description": "Show repository status",
-		"status":      "failed",
+		"command":     "sed -n 1,200p internal/install/manager.go; cat internal/install/spec.go",
+		"description": "Read install manager",
+		"status":      "completed",
 	}))
-	if len(ff.replyCards) != 1 || len(ff.patchedCards) != 1 {
-		t.Fatalf("card counts after failed command: reply=%d patch=%d", len(ff.replyCards), len(ff.patchedCards))
+	a.bindings.TurnPresentation.CompleteTurnItem(context.Background(), "thread-1", "turn-1", "call-3", turnitem.NewProtocolItemWithID("call-3", map[string]any{
+		"id":      "call-3",
+		"type":    "file_change",
+		"status":  "completed",
+		"changes": turnitem.ApplyPatchChangeMaps(turnitem.ParseApplyPatchChanges("*** Begin Patch\n*** Update File: /tmp/manager.go\n*** Add File: /tmp/latest.go\n*** End Patch")),
+	}))
+	if len(ff.replyCards) != 1 || len(ff.patchedCards) != 2 {
+		t.Fatalf("card counts after commands: reply=%d patch=%d", len(ff.replyCards), len(ff.patchedCards))
 	}
-	body := cardMarkdownContent(t, ff.patchedCards[0])
-	for _, want := range []string{"Run: Run the app package tests", "Run: Show repository status"} {
+	body := cardMarkdownContent(t, ff.patchedCards[1])
+	for _, want := range []string{
+		"Run the app package tests",
+		"Read install manager (`manager.go`, `spec.go`)",
+		"Add `latest.go`",
+		"Update `manager.go`",
+	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("patched working card body %q missing %q", body, want)
 		}

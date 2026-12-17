@@ -233,4 +233,21 @@ func TestBuildDSHToolItemCarriesShellDescriptionAndDynamicInput(t *testing.T) {
 	if input["file_path"] != "/tmp/y.go" {
 		t.Fatalf("read input = %#v", readRaw["input"])
 	}
+
+	patchArgs, _ := json.Marshal(map[string]any{
+		"input": "*** Begin Patch\n*** Update File: /tmp/manager.go\n@@\n-old\n+new\n*** Add File: /tmp/latest.go\n+package install\n*** Delete File: /tmp/obsolete.go\n*** End Patch",
+	})
+	patchCall, ok := dshadapter.DecodeToolCall(callWire("apply_patch", string(patchArgs)))
+	if !ok {
+		t.Fatal("decode apply_patch tool call")
+	}
+	patchItem := buildDSHToolItem(patchCall, &tr)
+	if patchItem.Type != "file_change" {
+		t.Fatalf("apply_patch item type = %q, want file_change", patchItem.Type)
+	}
+	patchRaw := patchItem.MergedRaw()
+	changes, _ := patchRaw["changes"].([]any)
+	if len(changes) != 3 {
+		t.Fatalf("apply_patch changes = %#v, want 3 entries", patchRaw["changes"])
+	}
 }

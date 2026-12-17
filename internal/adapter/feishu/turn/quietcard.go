@@ -302,9 +302,10 @@ func EntryPrefix(key string) string {
 // BuildQuietCommandExecutionLines formats command execution items for quiet display.
 //
 // Codex reports structured commandActions (read/list/search), which are
-// condensed into merged verb lines. Backends that only report a human-written
-// command description (for example DSH's bash `description`) fall back to that
-// description so command activity is still visible in the working card.
+// condensed into merged verb lines. Backends that report a human-written
+// command description (for example DSH's bash `description`) show that
+// description directly (without a redundant "Run:" prefix) and append concise
+// file/directory targets when the underlying shell command inspects files.
 func BuildQuietCommandExecutionLines(item map[string]any, workspaceCwd string) []string {
 	status := NormalizeWorkingStatus(item["status"])
 	if status != "completed" && status != "failed" {
@@ -316,7 +317,12 @@ func BuildQuietCommandExecutionLines(item map[string]any, workspaceCwd string) [
 		}
 	}
 	if description := turnitem.SingleLineText(turnitem.StringValue(item["description"])); description != "" {
-		return []string{"Run: " + turnitem.Truncate(description, 100)}
+		line := turnitem.Truncate(description, 100)
+		command := turnitem.StringValue(item["command"])
+		if targets := extractQuietShellFileTargets(command, description, workspaceCwd); len(targets) > 0 {
+			line += " (" + strings.Join(targets, ", ") + ")"
+		}
+		return []string{line}
 	}
 	return nil
 }
@@ -508,7 +514,11 @@ func CompactQuietWorkingLinesWithDedup(lines []string, dedupKeys []string) []str
 	return compacted
 }
 
-// ParseQuietMergeableLine extracts a verb and tail from a line if it starts with a mergeable verb.
+// ParseQuietMergeableLine extracts a verb and tail from a line if it starts with
+// a mergeable verb followed strictly by space-separated inline-code targets
+// (e.g. "Read `a.go` `b.go`"). Natural-language descriptions like
+// "Read backend upgrade wiring (`backend_upgrade.go`)" are left unmerged so
+// their descriptive prose is preserved intact.
 func ParseQuietMergeableLine(line string) (verb, tail string, ok bool) {
 	line = strings.TrimSpace(line)
 	if line == "" {
@@ -518,12 +528,36 @@ func ParseQuietMergeableLine(line string) (verb, tail string, ok bool) {
 	if !found {
 		return "", "", false
 	}
+	tail = strings.TrimSpace(tail)
 	switch strings.TrimSpace(verb) {
 	case "Read", "List", "Add", "Delete", "Update":
-		return strings.TrimSpace(verb), strings.TrimSpace(tail), true
+		if !isInlineCodeTokenList(tail) {
+			return "", "", false
+		}
+		return strings.TrimSpace(verb), tail, true
 	default:
 		return "", "", false
 	}
+}
+
+func isInlineCodeTokenList(s string) bool {
+	s = strings.TrimSpace(s)
+	if s == "" || !strings.HasPrefix(s, "`") {
+		return false
+	}
+	count := 0
+	for len(s) > 0 {
+		if s[0] != '`' {
+			return false
+		}
+		end := strings.IndexByte(s[1:], '`')
+		if end < 0 {
+			return false
+		}
+		count++
+		s = strings.TrimSpace(s[end+2:])
+	}
+	return count > 0
 }
 
 // DeduplicateInlineCodeTail merges two space-separated lists of backtick-quoted

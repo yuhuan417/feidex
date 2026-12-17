@@ -1504,11 +1504,31 @@ func buildDSHToolItem(tc dshadapter.DecodedToolCall, result *dshadapter.DecodedT
 		if description := dshToolArgString(parsedArgs, "description", "Description"); description != "" {
 			raw["description"] = description
 		}
+		if workdir := dshToolArgString(parsedArgs, "workdir", "cwd", "Cwd"); workdir != "" {
+			raw["cwd"] = workdir
+		}
 		return turnitem.ProtocolItem{
 			ID:   itemID,
 			Type: "command_execution",
 			Raw:  raw,
 		}
+	case "apply_patch":
+		patchText := dshToolArgString(parsedArgs, "input", "patch")
+		if changes := turnitem.ApplyPatchChangeMaps(turnitem.ParseApplyPatchChanges(patchText)); len(changes) > 0 {
+			raw := map[string]any{
+				"id":      itemID,
+				"type":    "file_change",
+				"status":  status,
+				"changes": changes,
+				"output":  outputText,
+			}
+			return turnitem.ProtocolItem{
+				ID:   itemID,
+				Type: "file_change",
+				Raw:  raw,
+			}
+		}
+		fallthrough
 	default:
 		raw := map[string]any{
 			"id":        itemID,

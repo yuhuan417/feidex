@@ -390,7 +390,7 @@ func TestBuildQuietCommandExecutionLinesFallsBackToDescription(t *testing.T) {
 		"description": "  Run the app package tests  ",
 	}
 	got := BuildQuietCommandExecutionLines(completed, workspace)
-	if len(got) != 1 || got[0] != "Run: Run the app package tests" {
+	if len(got) != 1 || got[0] != "Run the app package tests" {
 		t.Fatalf("completed description lines = %#v", got)
 	}
 
@@ -401,7 +401,7 @@ func TestBuildQuietCommandExecutionLinesFallsBackToDescription(t *testing.T) {
 		"description": "Run the app package tests",
 	}
 	got = BuildQuietCommandExecutionLines(failed, workspace)
-	if len(got) != 1 || got[0] != "Run: Run the app package tests" {
+	if len(got) != 1 || got[0] != "Run the app package tests" {
 		t.Fatalf("failed description lines = %#v", got)
 	}
 
@@ -443,7 +443,7 @@ func TestBuildQuietCommandExecutionLinesFallsBackToDescription(t *testing.T) {
 		"description": strings.Repeat("走", 160),
 	}
 	got = BuildQuietCommandExecutionLines(truncated, workspace)
-	if len(got) != 1 || !strings.HasSuffix(got[0], "…") || len([]rune(got[0])) > len("Run: ")+100 {
+	if len(got) != 1 || !strings.HasSuffix(got[0], "…") || len([]rune(got[0])) > 100 {
 		t.Fatalf("truncated description lines = %#v", got)
 	}
 
@@ -453,8 +453,96 @@ func TestBuildQuietCommandExecutionLinesFallsBackToDescription(t *testing.T) {
 		"description": "Run the suite\nfor internal/app",
 	}
 	got = BuildQuietCommandExecutionLines(multiline, workspace)
-	if len(got) != 1 || got[0] != "Run: Run the suite for internal/app" {
+	if len(got) != 1 || got[0] != "Run the suite for internal/app" {
 		t.Fatalf("multiline description lines = %#v", got)
+	}
+}
+
+func TestBuildQuietCommandExecutionLinesAppendsShellFileTargets(t *testing.T) {
+	workspace := t.TempDir()
+	cases := []struct {
+		name        string
+		command     string
+		description string
+		want        string
+	}{
+		{
+			name:        "single sed file read",
+			command:     "sed -n 1,200p internal/feishuapp/backend_upgrade.go",
+			description: "Read backend upgrade wiring",
+			want:        "Read backend upgrade wiring (`backend_upgrade.go`)",
+		},
+		{
+			name:        "multi file sed and cat deduplicated",
+			command:     "sed -n 1,200p internal/install/manager.go; echo =====; cat internal/install/spec.go; sed -n 201,300p internal/install/manager.go",
+			description: "Read install manager",
+			want:        "Read install manager (`manager.go`, `spec.go`)",
+		},
+		{
+			name:        "list directories with piped grep",
+			command:     "ls internal/feishuapp/ | grep -Ei 'backend|upgrade'; echo ---; ls internal/runtime",
+			description: "List upgrade-related files",
+			want:        "List upgrade-related files (`internal/feishuapp`, `internal/runtime`)",
+		},
+		{
+			name:        "grep search roots",
+			command:     `grep -rn "install\." --include=*.go internal/feishuapp internal/composition | head -50`,
+			description: "Find install manager wiring",
+			want:        "Find install manager wiring (`internal/feishuapp`, `internal/composition`)",
+		},
+		{
+			name:        "overflow cap at 3 targets",
+			command:     "ls internal/runtime/dsh internal/runtime/agy internal/runtime/codex internal/runtime/claude internal/install",
+			description: "Inspect runtime dirs",
+			want:        "Inspect runtime dirs (`internal/runtime/dsh`, `internal/runtime/agy`, `internal/runtime/codex` +2)",
+		},
+		{
+			name:        "skip target already named in description",
+			command:     "cat internal/install/spec.go",
+			description: "Read spec.go",
+			want:        "Read spec.go",
+		},
+		{
+			name:        "non-file shell commands stay clean",
+			command:     "ls && git status --short && git log --oneline -5",
+			description: "List repo root and git status",
+			want:        "List repo root and git status",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := BuildQuietCommandExecutionLines(map[string]any{
+				"type":        "command_execution",
+				"status":      "completed",
+				"command":     tc.command,
+				"description": tc.description,
+			}, workspace)
+			if len(got) != 1 || got[0] != tc.want {
+				t.Fatalf("got = %#v, want [%q]", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCompactQuietWorkingLinesPreservesNaturalDescriptionsStartingWithVerbs(t *testing.T) {
+	lines := []string{
+		"Read backend upgrade wiring (`backend_upgrade.go`)",
+		"Read install manager (`manager.go`, `spec.go`)",
+		"Read `a.go`",
+		"Read `b.go`",
+		"List upgrade-related files (`internal/feishuapp`)",
+		"List runtime dirs (`internal/runtime`)",
+	}
+	got := CompactQuietWorkingLines(lines)
+	want := []string{
+		"Read backend upgrade wiring (`backend_upgrade.go`)",
+		"Read install manager (`manager.go`, `spec.go`)",
+		"Read `a.go` `b.go`",
+		"List upgrade-related files (`internal/feishuapp`)",
+		"List runtime dirs (`internal/runtime`)",
+	}
+	if !EqualStringSlices(got, want) {
+		t.Fatalf("CompactQuietWorkingLines() =\n%#v\nwant:\n%#v", got, want)
 	}
 }
 
@@ -465,7 +553,7 @@ func TestWorkingCardLinesIncludeCommandDescription(t *testing.T) {
 		"status":      "completed",
 		"description": "List runtime backends",
 	}, workspace)
-	if len(lines) != 1 || lines[0] != "Run: List runtime backends" {
+	if len(lines) != 1 || lines[0] != "List runtime backends" {
 		t.Fatalf("working card lines = %#v", lines)
 	}
 }

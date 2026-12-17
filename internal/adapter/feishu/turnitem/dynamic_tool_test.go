@@ -202,3 +202,139 @@ func TestDeliverableToolCardTemplate(t *testing.T) {
 		}
 	}
 }
+
+func TestDSHStandardizedToolsProgressAndClassification(t *testing.T) {
+	workspace := t.TempDir()
+	cases := []struct {
+		name     string
+		tool     string
+		input    map[string]any
+		category DynamicToolCategory
+		expect   string
+	}{
+		{
+			name:     "apply_patch via input",
+			tool:     "apply_patch",
+			input:    map[string]any{"input": "*** Begin Patch\n*** Add File: /repo/new.go\n*** Update File: /repo/old.go\n*** Delete File: /repo/gone.go\n*** End Patch"},
+			category: DynamicToolCodeCategory,
+			expect:   "Add `new.go`\nDelete `gone.go`\nUpdate `old.go`",
+		},
+		{
+			name:     "str_replace_editor view",
+			tool:     "str_replace_editor",
+			input:    map[string]any{"command": "view", "path": filepath.Join(workspace, "main.go")},
+			category: DynamicToolCodeCategory,
+			expect:   "Read `main.go`",
+		},
+		{
+			name:     "str_replace_editor create",
+			tool:     "str_replace_editor",
+			input:    map[string]any{"command": "create", "path": filepath.Join(workspace, "new.go")},
+			category: DynamicToolCodeCategory,
+			expect:   "Add `new.go`",
+		},
+		{
+			name:     "lsp goToDefinition",
+			tool:     "lsp",
+			input:    map[string]any{"operation": "goToDefinition", "file_path": filepath.Join(workspace, "service.go"), "line": 42, "character": 8},
+			category: DynamicToolCodeCategory,
+			expect:   "LSP `goToDefinition` `service.go`",
+		},
+		{
+			name:     "run_code with description",
+			tool:     "run_code",
+			input:    map[string]any{"description": "Aggregate metrics across files", "code": "return 1"},
+			category: DynamicToolShellCategory,
+			expect:   "Aggregate metrics across files",
+		},
+		{
+			name:     "subagent_oar",
+			tool:     "subagent_oar",
+			input:    map[string]any{"runtime": "codex", "description": "Audit protocol states"},
+			category: DynamicToolTaskCategory,
+			expect:   "Spawn subtask: `Audit protocol states`",
+		},
+		{
+			name:     "ralph workflow",
+			tool:     "ralph",
+			input:    map[string]any{"objective": "Fix all race conditions"},
+			category: DynamicToolTaskCategory,
+			expect:   "Run workflow: `Fix all race conditions`",
+		},
+		{
+			name:     "team_task_update",
+			tool:     "team_task_update",
+			input:    map[string]any{"task_id": "t-7", "action": "complete"},
+			category: DynamicToolTaskCategory,
+			expect:   "Update task `t-7` -> `complete`",
+		},
+		{
+			name:     "enter_worktree",
+			tool:     "enter_worktree",
+			input:    map[string]any{"name": "feat-dsh"},
+			category: DynamicToolCodeCategory,
+			expect:   "Enter worktree `feat-dsh`",
+		},
+		{
+			name:     "stagehand_navigate",
+			tool:     "stagehand_navigate",
+			input:    map[string]any{"url": "https://example.com"},
+			category: DynamicToolWebCategory,
+			expect:   "Fetch `https://example.com`",
+		},
+		{
+			name:     "stagehand_act",
+			tool:     "stagehand_act",
+			input:    map[string]any{"instruction": "Click submit button"},
+			category: DynamicToolWebCategory,
+			expect:   "Browser: Click submit button",
+		},
+		{
+			name:     "document_convert",
+			tool:     "document_convert",
+			input:    map[string]any{"input": filepath.Join(workspace, "report.docx"), "format": "pdf"},
+			category: DynamicToolCodeCategory,
+			expect:   "Convert `report.docx` -> `pdf`",
+		},
+		{
+			name:     "plugin_manager",
+			tool:     "plugin_manager",
+			input:    map[string]any{"action": "install_bundle", "target": "@deepseek-ai/dsh-im"},
+			category: DynamicToolSkillCategory,
+			expect:   "Plugin manager: `install_bundle` `@deepseek-ai/dsh-im`",
+		},
+		{
+			name:     "list_mcp_resource_templates",
+			tool:     "list_mcp_resource_templates",
+			input:    map[string]any{"server": "docs"},
+			category: DynamicToolMCPCategory,
+			expect:   "List MCP resource templates `docs`",
+		},
+		{
+			name:     "session_search",
+			tool:     "session_search",
+			input:    map[string]any{"query": "upgrade"},
+			category: DynamicToolTaskCategory,
+			expect:   "Search sessions: `upgrade`",
+		},
+		{
+			name:     "im_send_file",
+			tool:     "im_send_file",
+			input:    map[string]any{"path": filepath.Join(workspace, "chart.png")},
+			category: DynamicToolTaskCategory,
+			expect:   "Send IM file `chart.png`",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ClassifyDynamicTool(tc.tool); got != tc.category {
+				t.Fatalf("ClassifyDynamicTool(%q) = %q, want %q", tc.tool, got, tc.category)
+			}
+			lines := BuildClaudeQuietDynamicToolLines(tc.tool, tc.input, workspace)
+			if strings.Join(lines, "\n") != tc.expect {
+				t.Fatalf("lines = %#v, want %q", lines, tc.expect)
+			}
+		})
+	}
+}
