@@ -22,7 +22,9 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          # Use the current stable Go toolchain. go.mod's `go` directive keeps
+          # the minimum supported version for compatibility checks.
+          go-version: "1.27.x"
 
       - name: Check formatting
         run: |
@@ -38,7 +40,7 @@ jobs:
 
       - name: Staticcheck
         run: |
-          go install honnef.co/go/tools/cmd/staticcheck@2025.1.1
+          go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
           staticcheck ./...
 
       # -race catches data races that the plain build hides; -shuffle catches
@@ -61,7 +63,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version: "1.27.x"
 
       - name: Cross-build Windows
         env:
@@ -120,7 +122,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version: "1.27.x"
 
       - name: Build dev binary
         env:
@@ -232,7 +234,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version: "1.27.x"
 
       - name: Run tests
         run: go test ./...
@@ -269,7 +271,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version: "1.27.x"
 
       - name: Build release binary
         env:
