@@ -59,7 +59,11 @@ func TestTurnItemDeliveryReuseFallbackAndFinalCard(t *testing.T) {
 	if got := newOutboundCardService(a).replyChunks.SendEmptyFinalCardWithReuse(context.Background(), sub, []string{" line-1 ", "", "line-2 "}, ""); got == "" {
 		t.Fatal("SendEmptyFinalCardWithReuse() should return message id")
 	}
-	if body := cardMarkdownContent(t, ff.replyCards[len(ff.replyCards)-1]); !strings.Contains(body, "line-1\nline-2") {
+	emptyFinalCard := ff.replyCards[len(ff.replyCards)-1]
+	if got := cardHeaderTemplate(t, emptyFinalCard); got != "orange" {
+		t.Fatalf("SendEmptyFinalCardWithReuse() header color = %q, want orange", got)
+	}
+	if body := cardMarkdownContent(t, emptyFinalCard); !strings.Contains(body, emptyFinalAnswerNotice) || !strings.Contains(body, "line-1\nline-2") {
 		t.Fatalf("SendEmptyFinalCardWithReuse() body = %q", body)
 	}
 

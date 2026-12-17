@@ -12,6 +12,8 @@ import (
 	appcards "feidex/internal/adapter/feishu/cards"
 )
 
+const emptyFinalAnswerNotice = "模型未返回文本答复（可重试或执行 `/compact`），任务已结束。"
+
 func (d replyChunkDelivery) SendEmptyFinalCardWithReuse(ctx context.Context, sub *domainsubmission.Submission, footerLines []string, reuseMessageID string) string {
 	if !d.ready || sub == nil {
 		return ""
@@ -23,10 +25,10 @@ func (d replyChunkDelivery) SendEmptyFinalCardWithReuse(ctx context.Context, sub
 	triggerMessageID := strings.TrimSpace(sub.TriggerMessageID)
 	inThread := replyInThreadForSubmission(sub)
 	attentionUserID := turnStopAttentionUserID(d.state, sub, sub.TurnID)
-	fallbackText := appendFooterText(apputil.PrependAttentionMentionMarkdown("任务已结束。", attentionUserID), footerLines)
-	body := apputil.PrependAttentionMentionMarkdown("", attentionUserID)
-	title, color, _, showHeader := outboundMessageCardMeta("final_message", sub.WorkspaceID)
-	card := d.renderer.renderReplyMarkdownCardWithHeaderOptions(ctx, sub, contentCardTitleForSubmission(d.state, sub, title), color, showHeader, body, nil, true)
+	body := apputil.PrependAttentionMentionMarkdown(emptyFinalAnswerNotice, attentionUserID)
+	fallbackText := appendFooterText(body, footerLines)
+	title, _, _, showHeader := outboundMessageCardMeta("final_message", sub.WorkspaceID)
+	card := d.renderer.renderReplyMarkdownCardWithHeaderOptions(ctx, sub, contentCardTitleForSubmission(d.state, sub, title), "orange", showHeader, body, nil, true)
 	appendReplyCardFooter(card, footerLines)
 	if reuseMessageID = strings.TrimSpace(reuseMessageID); reuseMessageID != "" {
 		if err := d.outbound.PatchCard(ctx, reuseMessageID, card); err == nil {

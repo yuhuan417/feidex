@@ -40,7 +40,7 @@ func TestFindSubmissionByTurnPrefersExplicitTurnBinding(t *testing.T) {
 	}
 }
 
-func TestFinishTurnCompletedWithoutFinalSendsEmptyGreenCard(t *testing.T) {
+func TestFinishTurnCompletedWithoutFinalSendsEmptyNoticeCard(t *testing.T) {
 	a, ff, _ := newTestApp(t)
 	sub := seedActiveSubmission(t, a, "sess-1", "thread-1", "turn-1")
 	if err := a.store.UpdateSubmission(sub.ID, func(s *domainsubmission.Submission) {
@@ -53,15 +53,18 @@ func TestFinishTurnCompletedWithoutFinalSendsEmptyGreenCard(t *testing.T) {
 	finishTurn(a.bindings.Turns, "thread-1", "turn-1", "completed")
 
 	if len(ff.replyCards) == 0 {
-		t.Fatal("expected empty green final card to be sent")
+		t.Fatal("expected empty final notice card to be sent")
 	}
 	if len(ff.replyTextWithIDs) != 0 {
 		t.Fatalf("did not expect old output text to be resent, got %+v", ff.replyTextWithIDs)
 	}
 	card := ff.replyCards[len(ff.replyCards)-1]
 	header, _ := card["header"].(map[string]any)
-	if got, _ := header["template"].(string); got != "green" {
-		t.Fatalf("final fallback card template = %q, want green", got)
+	if got, _ := header["template"].(string); got != "orange" {
+		t.Fatalf("final fallback card template = %q, want orange", got)
+	}
+	if body := cardMarkdownContent(t, card); !strings.Contains(body, emptyFinalAnswerNotice) {
+		t.Fatalf("final fallback card body = %q, want %q", body, emptyFinalAnswerNotice)
 	}
 }
 
