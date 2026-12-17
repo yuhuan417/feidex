@@ -206,7 +206,11 @@ func (s Service) Run(ctx context.Context, op Operation) {
 	installed := previous
 	if !op.Restart {
 		update := textutil.FirstNonEmpty(probe.UpdateCommand, op.Payload.UpdateCommand, "update")
-		s.update(ctx, op, "installing", "正在运行 "+s.Name+" 自升级命令 `"+textutil.FirstNonEmpty(probe.Command, s.Kind)+" "+update+"`")
+		updateDisplay := update
+		if !strings.ContainsAny(updateDisplay, " \t") {
+			updateDisplay = textutil.FirstNonEmpty(probe.Command, s.Kind) + " " + updateDisplay
+		}
+		s.update(ctx, op, "installing", "正在运行 "+s.Name+" 自升级命令 `"+updateDisplay+"`")
 		installCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		err := manager.InstallVersion(installCtx, "latest")
 		cancel()
@@ -221,7 +225,7 @@ func (s Service) Run(ctx context.Context, op Operation) {
 			fail(s.Name + " 自升级后版本检查失败，未自动回滚: " + err.Error())
 			return
 		}
-		installed = textutil.FirstNonEmpty(after.CurrentVersion, previous)
+		installed = textutil.FirstNonEmpty(after.CurrentVersion, target, previous)
 		s.State.UpdateUpgrade(func(current *backend.UpgradeSnapshot) {
 			current.TargetVersion, current.LatestVersion = installed, installed
 		})
@@ -229,7 +233,7 @@ func (s Service) Run(ctx context.Context, op Operation) {
 		s.update(ctx, op, "restarting", "正在准备新的 "+s.Name+" runtime")
 	}
 	s.update(ctx, op, "smoke_testing", "正在验证 "+s.Name+" runtime")
-	refreshCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	refreshCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	switched, err := s.Runtime.Refresh(refreshCtx)
 	cancel()
 	if err != nil {

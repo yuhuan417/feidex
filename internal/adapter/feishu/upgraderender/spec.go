@@ -20,6 +20,8 @@ type Spec struct {
 	ActionPrefix string
 	// RestartAction is the card action that restarts the runtime in place.
 	RestartAction string
+	// ConfirmNotice is an optional extra line shown on the upgrade confirmation card.
+	ConfirmNotice string
 }
 
 // ClaudeSpec describes the Claude upgrade surface.
@@ -42,6 +44,29 @@ var CodexSpec = Spec{
 	MenuAction:     "menu.codex_upgrade",
 	ActionPrefix:   "codex_upgrade",
 	RestartAction:  "codex_restart.run",
+}
+
+// DSHSpec describes the DSH backend upgrade surface.
+var DSHSpec = Spec{
+	Name:           "DSH",
+	InstallSource:  "DSH CLI (@deepseek-ai/dsh)",
+	DefaultCommand: "dsh",
+	SmokeTestLabel: "restart dsh web + bridge ping",
+	MenuAction:     "menu.dsh_status",
+	ActionPrefix:   "dsh_upgrade",
+	RestartAction:  "dsh_restart.run",
+	ConfirmNotice:  "影响范围: 重启 dsh web 会短暂中断共享同一 Bridge socket 的其它机器人或浏览器 Web UI 任务",
+}
+
+// AGYSpec describes the AGY backend upgrade surface.
+var AGYSpec = Spec{
+	Name:           "AGY",
+	InstallSource:  "Antigravity CLI (agy)",
+	DefaultCommand: "agy",
+	SmokeTestLabel: "ACP start + initialize",
+	MenuAction:     "menu.agy_status",
+	ActionPrefix:   "agy_upgrade",
+	RestartAction:  "agy_restart.run",
 }
 
 // UpgradeView is the backend-agnostic snapshot a status card is rendered from.

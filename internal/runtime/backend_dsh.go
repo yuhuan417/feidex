@@ -76,12 +76,15 @@ func (dshRuntimeFacade) StartRuntime(ctx context.Context, _ BackendContext, hand
 	return nil
 }
 
-func (dshRuntimeFacade) MaintenanceActive(BackendContext) bool {
-	return false
+func (dshRuntimeFacade) MaintenanceActive(ctx BackendContext) bool {
+	return ctx.DSHMaintenanceActive != nil && ctx.DSHMaintenanceActive()
 }
 
-func (dshRuntimeFacade) MaintenanceBlocksCommand(BackendContext, string) error {
-	return nil
+func (dshRuntimeFacade) MaintenanceBlocksCommand(ctx BackendContext, raw string) error {
+	if ctx.MaintenanceBlocksCommand == nil {
+		return nil
+	}
+	return ctx.MaintenanceBlocksCommand(raw)
 }
 
 func (dshRuntimeFacade) IdleMaintenanceBlockedReason() string {

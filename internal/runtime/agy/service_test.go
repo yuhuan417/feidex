@@ -435,3 +435,140 @@ func TestHandleSessionUpdateFlushesCommentaryAtEventBoundaries(t *testing.T) {
 		t.Fatalf("expected commentary flushed before ask_question, got %+v", last.Raw)
 	}
 }
+
+func TestServiceRefreshResetsSessionsAndIgnoresStaleOldDisconnect(t *testing.T) {
+	type fakeServer struct {
+		version      string
+		mu           sync.Mutex
+		methods      []string
+		onDisconnect func(error)
+	}
+
+	var servers []*fakeServer
+	startFake := func(version string) (*fakeServer, func(context.Context, agyrpc.ClientOptions) (*agyrpc.Client, error)) {
+		fs := &fakeServer{version: version}
+		factory := func(ctx context.Context, opts agyrpc.ClientOptions) (*agyrpc.Client, error) {
+			fs.onDisconnect = opts.OnDisconnect
+			c2sR, c2sW := io.Pipe()
+			s2cR, s2cW := io.Pipe()
+			var writeMu sync.Mutex
+			send := func(v any) {
+				raw, _ := json.Marshal(v)
+				raw = append(raw, '\n')
+				writeMu.Lock()
+				_, _ = s2cW.Write(raw)
+				writeMu.Unlock()
+			}
+			go func() {
+				defer s2cW.Close()
+				scanner := bufio.NewScanner(c2sR)
+				for scanner.Scan() {
+					var msg map[string]any
+					if err := json.Unmarshal(scanner.Bytes(), &msg); err != nil {
+						continue
+					}
+					method, _ := msg["method"].(string)
+					id := msg["id"]
+					fs.mu.Lock()
+					fs.methods = append(fs.methods, method)
+					fs.mu.Unlock()
+					switch method {
+					case "initialize":
+						send(map[string]any{
+							"jsonrpc": "2.0",
+							"id":      id,
+							"result": map[string]any{
+								"protocolVersion": 1,
+								"agentInfo":       map[string]any{"name": "Antigravity ACP Server", "version": fs.version},
+							},
+						})
+					case "session/new":
+						send(map[string]any{
+							"jsonrpc": "2.0",
+							"id":      id,
+							"result":  map[string]any{"sessionId": "agy-sess-1"},
+						})
+					case "session/resume":
+						send(map[string]any{
+							"jsonrpc": "2.0",
+							"id":      id,
+							"result":  map[string]any{},
+						})
+					}
+				}
+			}()
+			return agyrpc.NewClientFromStreams(ctx, c2sW, s2cR, func() error {
+				_ = c2sW.Close()
+				_ = s2cW.Close()
+				return nil
+			}, opts)
+		}
+		return fs, factory
+	}
+
+	s1, f1 := startFake("1.5.32")
+	s2, f2 := startFake("1.5.33")
+	servers = append(servers, s1, s2)
+	callIndex := 0
+
+	svc := NewService(Deps{
+		Cfg: config.AGYConfig{Command: "agy"},
+		ClientFactory: func(ctx context.Context, opts agyrpc.ClientOptions) (*agyrpc.Client, error) {
+			defer func() { callIndex++ }()
+			if callIndex == 0 {
+				return f1(ctx, opts)
+			}
+			return f2(ctx, opts)
+		},
+	})
+	defer svc.Close()
+
+	ws := &config.Workspace{ID: "ws-1", Cwd: t.TempDir()}
+	sid, err := svc.EnsureSession(context.Background(), "chat:1", ws, "", "")
+	if err != nil {
+		t.Fatalf("EnsureSession(1) error = %v", err)
+	}
+	if sid != "agy-sess-1" {
+		t.Fatalf("session id = %q, want agy-sess-1", sid)
+	}
+
+	switched, err := svc.Refresh(context.Background())
+	if err != nil || !switched {
+		t.Fatalf("Refresh() = (%v, %v), want (true, nil)", switched, err)
+	}
+	if status := svc.Status(); !status.Connected || status.AgentVersion != "1.5.33" {
+		t.Fatalf("Status() after Refresh = %+v, want connected 1.5.33", status)
+	}
+
+	// Simulate a delayed disconnect event from the replaced old client.
+	if s1.onDisconnect == nil {
+		t.Fatal("expected s1 onDisconnect callback")
+	}
+	s1.onDisconnect(io.EOF)
+	if status := svc.Status(); !status.Connected || status.AgentVersion != "1.5.33" {
+		t.Fatalf("stale old disconnect clobbered new client: %+v", status)
+	}
+
+	// Next EnsureSession must re-open the session on server 2 via session/resume
+	// instead of hitting a stale in-memory fast path from server 1.
+	sid2, err := svc.EnsureSession(context.Background(), "chat:1", ws, "agy-sess-1", "")
+	if err != nil {
+		t.Fatalf("EnsureSession(2) after Refresh error = %v", err)
+	}
+	if sid2 != "agy-sess-1" {
+		t.Fatalf("session id after Refresh = %q, want agy-sess-1", sid2)
+	}
+	servers[1].mu.Lock()
+	gotMethods := append([]string(nil), servers[1].methods...)
+	servers[1].mu.Unlock()
+	foundResume := false
+	for _, m := range gotMethods {
+		if m == "session/resume" {
+			foundResume = true
+			break
+		}
+	}
+	if !foundResume {
+		t.Fatalf("server 2 methods = %v, want session/resume after Refresh", gotMethods)
+	}
+}

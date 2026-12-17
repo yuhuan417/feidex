@@ -40,6 +40,18 @@ type claudeInstallManager interface {
 	InstallVersion(context.Context, string) error
 }
 
+type dshInstallManager interface {
+	Probe(context.Context) (install.Probe, error)
+	LatestVersion(context.Context) (string, error)
+	InstallVersion(context.Context, string) error
+}
+
+type agyInstallManager interface {
+	Probe(context.Context) (install.Probe, error)
+	LatestVersion(context.Context) (string, error)
+	InstallVersion(context.Context, string) error
+}
+
 var (
 	newCodexClient   = func(cfg config.CodexConfig) CodexClient { return codexrpc.New(cfg) }
 	newClaudeCore    func(func(config.ClaudeConfig) ClaudeCore, config.ClaudeConfig) ClaudeCore
@@ -52,6 +64,8 @@ var (
 	}
 	newCodexInstallManager  = func(command string) codexInstallManager { return install.New(install.Codex(), command) }
 	newClaudeInstallManager = func(command string) claudeInstallManager { return install.New(install.Claude(), command) }
+	newDSHInstallManager    = func(cfg config.DSHConfig) dshInstallManager { return install.New(install.DSH(cfg), "") }
+	newAGYInstallManager    = func(command string) agyInstallManager { return install.New(install.AGY(), command) }
 	startDaemonUpgrade      = daemon.StartBackgroundUpgrade
 	currentVersion          = buildinfo.CurrentVersion
 	currentGOOS             = func() string { return runtime.GOOS }

@@ -28,6 +28,8 @@ type BackendContext struct {
 	StartCodex                     func(context.Context, CodexClient) error
 	CodexMaintenanceActive         func() bool
 	ClaudeMaintenanceActive        func() bool
+	DSHMaintenanceActive           func() bool
+	AGYMaintenanceActive           func() bool
 	MaintenanceBlocksCommand       func(string) error
 	DeferQueuedSubmissionsRecovery func() bool
 	DropThreadLineageAfterFailure  func(error) bool

@@ -11,6 +11,9 @@ import (
 func updateCommandText(spec Spec, command, updateCommand string) string {
 	command = textutil.FirstNonEmpty(strings.TrimSpace(command), spec.DefaultCommand)
 	updateCommand = textutil.FirstNonEmpty(strings.TrimSpace(updateCommand), "update")
+	if strings.ContainsAny(updateCommand, " \t") {
+		return updateCommand
+	}
 	return command + " " + updateCommand
 }
 
@@ -113,6 +116,9 @@ func RenderUpgradeConfirmCard(spec Spec, sessionKey, requestID string, currentVe
 		"验证方式: `" + spec.SmokeTestLabel + "`",
 		"失败处理: 不自动回滚；验证失败会保留旧 runtime",
 		"开始条件: 当前不得有活动任务或待处理审批/表单",
+	}
+	if notice := strings.TrimSpace(spec.ConfirmNotice); notice != "" {
+		lines = append(lines, notice)
 	}
 	buttons := []feishu.Button{
 		{

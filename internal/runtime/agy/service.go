@@ -241,31 +241,7 @@ func (s *Service) ensureClient(ctx context.Context) (*agyrpc.Client, error) {
 	if ctx == nil {
 		ctx = s.baseCtx()
 	}
-	startCtx, cancel := context.WithTimeout(ctx, defaultRPCTimeout)
-	defer cancel()
-
-	opts := agyrpc.ClientOptions{
-		Command:                    cfg.Command,
-		Args:                       cfg.Args,
-		DangerouslySkipPermissions: cfg.SkipPermissions(),
-		Sandbox:                    cfg.Sandbox,
-		ProcessPerSession:          cfg.ProcessPerSession,
-		Agent:                      cfg.Agent,
-		ClientName:                 "feidex",
-		OnSessionUpdate:            s.handleSessionUpdate,
-		OnPermissionRequest:        s.handlePermissionRequest,
-		OnDisconnect:               s.handleTransportFailure,
-	}
-
-	var (
-		client *agyrpc.Client
-		err    error
-	)
-	if factory != nil {
-		client, err = factory(startCtx, opts)
-	} else {
-		client, err = agyrpc.Start(startCtx, opts)
-	}
+	client, err := s.startClient(ctx, cfg, factory)
 	if err != nil {
 		s.mu.Lock()
 		s.status.Connected = false
@@ -297,6 +273,120 @@ func (s *Service) ensureClient(ctx context.Context) (*agyrpc.Client, error) {
 	return client, nil
 }
 
+func (s *Service) clientOptions(cfg config.AGYConfig, onDisconnect func(error)) agyrpc.ClientOptions {
+	if onDisconnect == nil {
+		onDisconnect = s.handleTransportFailure
+	}
+	return agyrpc.ClientOptions{
+		Command:                    cfg.Command,
+		Args:                       cfg.Args,
+		DangerouslySkipPermissions: cfg.SkipPermissions(),
+		Sandbox:                    cfg.Sandbox,
+		ProcessPerSession:          cfg.ProcessPerSession,
+		Agent:                      cfg.Agent,
+		ClientName:                 "feidex",
+		OnSessionUpdate:            s.handleSessionUpdate,
+		OnPermissionRequest:        s.handlePermissionRequest,
+		OnDisconnect:               onDisconnect,
+	}
+}
+
+func (s *Service) startClient(ctx context.Context, cfg config.AGYConfig, factory func(context.Context, agyrpc.ClientOptions) (*agyrpc.Client, error)) (*agyrpc.Client, error) {
+	startCtx, cancel := context.WithTimeout(ctx, defaultRPCTimeout)
+	defer cancel()
+	var created atomic.Pointer[agyrpc.Client]
+	opts := s.clientOptions(cfg, func(err error) {
+		c := created.Load()
+		if c == nil {
+			return
+		}
+		s.handleTransportFailureFor(c, err)
+	})
+	var (
+		client *agyrpc.Client
+		err    error
+	)
+	if factory != nil {
+		client, err = factory(startCtx, opts)
+	} else {
+		client, err = agyrpc.Start(startCtx, opts)
+	}
+	if err != nil {
+		return nil, err
+	}
+	created.Store(client)
+	return client, nil
+}
+
+// resetClientSessionsLocked clears in-memory session bindings and pending
+// interactive state that belonged to the previous ACP process so the next turn
+// re-opens sessions on the new process via session/resume or session/load.
+func (s *Service) resetClientSessionsLocked() ([]*pendingPermission, []context.CancelFunc) {
+	cancels := make([]context.CancelFunc, 0, len(s.sessionsByKey))
+	for _, st := range s.sessionsByKey {
+		if st != nil && st.CancelFunc != nil {
+			cancels = append(cancels, st.CancelFunc)
+		}
+	}
+	s.sessionsByKey = make(map[string]*sessionState)
+	s.sessionKeyByID = make(map[string]string)
+
+	perms := make([]*pendingPermission, 0, len(s.pendingPerms))
+	for _, p := range s.pendingPerms {
+		perms = append(perms, p)
+	}
+	s.pendingPerms = make(map[string]*pendingPermission)
+	s.pendingAsks = make(map[string]*pendingAskQuestion)
+	return perms, cancels
+}
+
+// Refresh starts a new ACP client with the currently installed CLI, swaps it in
+// after initialization succeeds, then closes the old process. A failed start
+// leaves the existing client untouched.
+func (s *Service) Refresh(ctx context.Context) (bool, error) {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return false, errors.New("agy runtime closed")
+	}
+	cfg := s.cfg
+	factory := s.deps.ClientFactory
+	s.mu.Unlock()
+	if ctx == nil {
+		ctx = s.baseCtx()
+	}
+	next, err := s.startClient(ctx, cfg, factory)
+	if err != nil {
+		return false, err
+	}
+	initInfo := next.InitInfo()
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		_ = next.Close()
+		return false, errors.New("agy runtime closed")
+	}
+	old := s.client
+	s.client = next
+	s.status.Connected = true
+	s.status.AgentName = strings.TrimSpace(initInfo.AgentInfo.Name)
+	s.status.AgentVersion = strings.TrimSpace(initInfo.AgentInfo.Version)
+	s.status.PID = next.PID()
+	s.status.LastError = ""
+	perms, cancels := s.resetClientSessionsLocked()
+	s.mu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
+	for _, p := range perms {
+		p.resolve(agyrpc.PermissionResponse{Outcome: agyrpc.PermissionOutcome{Outcome: "cancelled"}})
+	}
+	if old != nil {
+		_ = old.Close()
+	}
+	return true, nil
+}
+
 func (s *Service) Probe(ctx context.Context) (appruntime.AGYStatus, error) {
 	if _, err := s.ensureClient(ctx); err != nil {
 		return s.Status(), err
@@ -309,7 +399,14 @@ func (s *Service) Reconnect(ctx context.Context) (appruntime.AGYStatus, error) {
 	old := s.client
 	s.client = nil
 	s.status.Connected = false
+	perms, cancels := s.resetClientSessionsLocked()
 	s.mu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
+	for _, p := range perms {
+		p.resolve(agyrpc.PermissionResponse{Outcome: agyrpc.PermissionOutcome{Outcome: "cancelled"}})
+	}
 	if old != nil {
 		_ = old.Close()
 	}
@@ -322,11 +419,12 @@ func (s *Service) Close() error {
 	client := s.client
 	s.client = nil
 	s.status.Connected = false
-	perms := s.pendingPerms
-	s.pendingPerms = make(map[string]*pendingPermission)
-	s.pendingAsks = make(map[string]*pendingAskQuestion)
+	perms, cancels := s.resetClientSessionsLocked()
 	s.mu.Unlock()
 
+	for _, cancel := range cancels {
+		cancel()
+	}
 	for _, p := range perms {
 		p.resolve(agyrpc.PermissionResponse{Outcome: agyrpc.PermissionOutcome{Outcome: "cancelled"}})
 	}
@@ -337,8 +435,16 @@ func (s *Service) Close() error {
 }
 
 func (s *Service) handleTransportFailure(err error) {
+	s.handleTransportFailureFor(nil, err)
+}
+
+func (s *Service) handleTransportFailureFor(client *agyrpc.Client, err error) {
 	s.mu.Lock()
 	if s.closed {
+		s.mu.Unlock()
+		return
+	}
+	if client != nil && s.client != client {
 		s.mu.Unlock()
 		return
 	}
@@ -347,22 +453,19 @@ func (s *Service) handleTransportFailure(err error) {
 	if err != nil {
 		s.status.LastError = err.Error()
 	}
-	perms := s.pendingPerms
-	s.pendingPerms = make(map[string]*pendingPermission)
-	s.pendingAsks = make(map[string]*pendingAskQuestion)
 
 	var affected []struct{ key, id string }
 	for _, st := range s.sessionsByKey {
 		if st.ActiveTurnID != "" || st.PendingAsk != nil {
 			affected = append(affected, struct{ key, id string }{key: st.SessionKey, id: st.SessionID})
-			st.ActiveTurnID = ""
-			st.InFlightPromptSeq = 0
-			st.PendingAsk = nil
-			st.SteerSubIDs = nil
 		}
 	}
+	perms, cancels := s.resetClientSessionsLocked()
 	s.mu.Unlock()
 
+	for _, cancel := range cancels {
+		cancel()
+	}
 	for _, p := range perms {
 		p.resolve(agyrpc.PermissionResponse{Outcome: agyrpc.PermissionOutcome{Outcome: "cancelled"}})
 	}

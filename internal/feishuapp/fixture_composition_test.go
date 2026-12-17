@@ -256,14 +256,21 @@ func prepareTestApp(a *Frontend) *Frontend {
 	a.bindings.CodexUpgrade = codexUpgrade
 	smoke, active, current, create := ClaudeMaintenancePorts(a.Config(), a.ConfigMu(), a.Context, a.runtimeOwner, a.frontendConfigIndex, a.bindings.ClaudeFactory)
 	a.bindings.ClaudeMaintenance = &clauderuntime.Maintenance{Smoke: smoke, Active: active, Current: current, Create: create}
+	dshSmoke, dshActive, dshCore := DSHMaintenancePorts(a.Config(), a.ConfigMu(), a.runtimeOwner, a.frontendConfigIndex)
+	agySmoke, agyActive, agyCore := AGYMaintenancePorts(a.Config(), a.ConfigMu(), a.runtimeOwner, a.frontendConfigIndex, a.bindings.AGYFactory)
 	a.bindings.BackendMaintenance = make(map[string]*backendmaintenance.Service)
 	a.bindings.MaintenanceRunners = make(map[string]maintenance.OperationRunner)
 	maintenanceFrontend := identity.FrontendID(a.FrontendID())
 	maintenanceEffects := newEffectRunner(a.runtimeOwner)
-	for kind, name := range map[string]string{"codex": "Codex", "claude": "Claude"} {
+	for kind, name := range map[string]string{"codex": "Codex", "claude": "Claude", "dsh": "DSH", "agy": "AGY"} {
 		spec := upgraderender.CodexSpec
-		if kind == "claude" {
+		switch kind {
+		case "claude":
 			spec = upgraderender.ClaudeSpec
+		case "dsh":
+			spec = upgraderender.DSHSpec
+		case "agy":
+			spec = upgraderender.AGYSpec
 		}
 		renderUpgrade := func(sessionKey string, snapshot appbackend.BackendUpgradeSnapshot) map[string]any {
 			return upgraderender.RenderUpgradeOperationCard(spec, sessionKey, snapshot)
@@ -281,6 +288,8 @@ func prepareTestApp(a *Frontend) *Frontend {
 			Config: a.Config(), ConfigMu: a.ConfigMu(), Kind: kind,
 			Frontend: identity.FrontendID(a.FrontendID()), State: a.bindings.Maintenance,
 			CodexUpgrade: a.bindings.CodexUpgrade, ClaudeMaintenance: a.bindings.ClaudeMaintenance,
+			DSHActive: dshActive, DSHCore: dshCore, DSHSmoke: dshSmoke,
+			AGYActive: agyActive, AGYCore: agyCore, AGYSmoke: agySmoke,
 			RenderUpgrade: renderUpgrade, RenderRestart: renderRestart, PatchCard: patchCard,
 		})
 		service := &backendmaintenance.Service{Name: name, Kind: kind, Forms: a.bindings.Forms, Installer: installer, State: a.runtimeOwner.MaintenanceTrackers.Get(runtime.BackendKey(kind)), BusyReason: busy, Runtime: backendRuntime, Publisher: publisher}

@@ -121,6 +121,11 @@ func (s AGYStatusService) RenderCard(sessionKey, notice string) map[string]any {
 			Type:  "default",
 			Value: map[string]any{"action": "menu.agy_status", "session_key": sessionKey},
 		},
+		{
+			Text:  commandLabel("管理升级", "/agy upgrade"),
+			Type:  "default",
+			Value: map[string]any{"action": "agy_upgrade.check", "session_key": sessionKey},
+		},
 	}
 	return appmenuutil.PageCard{
 		Node:       "menu.agy_status",
@@ -145,7 +150,7 @@ func (s AGYStatusService) CommandAGY(msg *feishu.InboundMessage, args []string) 
 		switch strings.ToLower(strings.TrimSpace(args[0])) {
 		case "check", "status":
 			if len(args) > 1 {
-				return fmt.Errorf("usage: /agy | /agy check | /agy reconnect")
+				return fmt.Errorf("usage: /agy | /agy check | /agy reconnect | /agy upgrade [check] | /agy restart")
 			}
 			if core := s.currentCore(); core != nil {
 				ctx, cancel := context.WithTimeout(s.baseCtx(), 10*time.Second)
@@ -160,7 +165,7 @@ func (s AGYStatusService) CommandAGY(msg *feishu.InboundMessage, args []string) 
 			}
 		case "reconnect":
 			if len(args) > 1 {
-				return fmt.Errorf("usage: /agy | /agy check | /agy reconnect")
+				return fmt.Errorf("usage: /agy | /agy check | /agy reconnect | /agy upgrade [check] | /agy restart")
 			}
 			if core := s.currentCore(); core != nil {
 				ctx, cancel := context.WithTimeout(s.baseCtx(), 15*time.Second)
@@ -174,7 +179,7 @@ func (s AGYStatusService) CommandAGY(msg *feishu.InboundMessage, args []string) 
 				notice = "AGY runtime 未初始化。"
 			}
 		default:
-			return fmt.Errorf("usage: /agy | /agy check | /agy reconnect")
+			return fmt.Errorf("usage: /agy | /agy check | /agy reconnect | /agy upgrade [check] | /agy restart")
 		}
 	}
 	card := s.RenderCard(sessionKey, notice)

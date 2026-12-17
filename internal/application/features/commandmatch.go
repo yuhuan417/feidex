@@ -208,20 +208,20 @@ func MatchDSHCommand(fields []string) bool {
 	if len(fields) == 1 {
 		return true
 	}
-	if len(fields) != 2 {
-		return false
+	if len(fields) == 2 {
+		return CommandArgInSet(fields[1], "check", "reconnect", "upgrade", "restart")
 	}
-	return CommandArgInSet(fields[1], "check", "reconnect")
+	return len(fields) == 3 && strings.TrimSpace(fields[1]) == "upgrade" && strings.TrimSpace(fields[2]) == "check"
 }
 
 func MatchAGYCommand(fields []string) bool {
 	if len(fields) == 1 {
 		return true
 	}
-	if len(fields) != 2 {
-		return false
+	if len(fields) == 2 {
+		return CommandArgInSet(fields[1], "check", "reconnect", "upgrade", "restart")
 	}
-	return CommandArgInSet(fields[1], "check", "reconnect")
+	return len(fields) == 3 && strings.TrimSpace(fields[1]) == "upgrade" && strings.TrimSpace(fields[2]) == "check"
 }
 
 func MatchWorkspaceCommand(fields []string) bool {

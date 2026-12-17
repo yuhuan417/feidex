@@ -68,6 +68,7 @@ type DSHBridgeStatus struct {
 type DSHCore interface {
 	Probe(context.Context) (DSHBridgeStatus, error)
 	Reconnect(context.Context) (DSHBridgeStatus, error)
+	Refresh(context.Context) (bool, error)
 	Status() DSHBridgeStatus
 	UpdateConfig(config.DSHConfig)
 
@@ -165,6 +166,7 @@ type AGYQuota = agycli.Report
 type AGYCore interface {
 	Probe(context.Context) (AGYStatus, error)
 	Reconnect(context.Context) (AGYStatus, error)
+	Refresh(context.Context) (bool, error)
 	Status() AGYStatus
 	UpdateConfig(config.AGYConfig)
 

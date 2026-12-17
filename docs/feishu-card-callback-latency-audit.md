@@ -32,7 +32,8 @@
 | `review.base.select`、`review.commit.select` | 重新查询 git 目标 | 后台刷新并 patch |
 | `review.form.submit`（base/commit） | git 解析、diff 或 review/start | 后台启动 review 并 patch/follow-up |
 | `menu.review.*`、`upgrade.dev`、`menu.upgrade` | 远端 release 或 review 工作流 | `CompleteAsync*` / preparing card |
-| `codex_upgrade.check/prepare`、`claude_upgrade.check/prepare` | 自升级探测与准备 | 后台执行并报告结果 |
+| `codex_upgrade.check/prepare`、`claude_upgrade.check/prepare`、`dsh_upgrade.*`、`agy_upgrade.*` | 自升级探测与准备 | 后台执行并报告结果 |
+| `dsh_restart.run`、`agy_restart.run` | 停止并重启 backend runtime | `CompleteRestartRun` 后台执行并 patch |
 | `menu.plan`、`menu.goal`、`goal.*` | Codex collaboration/goal RPC | toast/card 先 ack，后台执行并 patch/text |
 | `workspace.clone.submit` | git clone | callback 只做 preflight，后台 clone |
 | `path_picker.confirm` 的 `download_file` | 真实 Feishu 文件分享 | 后台分享并 patch |

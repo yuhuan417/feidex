@@ -144,6 +144,18 @@ func (s *backendStarter) ensureStarted(ctx context.Context, cfg config.DSHConfig
 	return waitForStart(ctx, attempt)
 }
 
+// reset clears the failed-start cooldown and cached launch details before an
+// explicit maintenance restart. In-flight attempts are left alone.
+func (s *backendStarter) reset() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lastAttempt = time.Time{}
+	s.lastErr = nil
+	s.lastPID = 0
+	s.lastCommand = ""
+	s.lastLogPath = ""
+}
+
 func (s *backendStarter) run(attempt *startAttempt, spec startSpec, timeout time.Duration) {
 	pid, exited, err := s.startProcess(spec)
 	if err != nil {

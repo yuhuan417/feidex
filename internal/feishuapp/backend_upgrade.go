@@ -80,8 +80,12 @@ func (s backendUpgradeService) replyCardWithID(ctx context.Context, parentMessag
 const (
 	claudeUpgradePendingKind  = "claude_self_upgrade"
 	codexUpgradePendingKind   = "codex_self_upgrade"
+	dshUpgradePendingKind     = "dsh_self_upgrade"
+	agyUpgradePendingKind     = "agy_self_upgrade"
 	claudeUpgradeCommandUsage = "usage: /claude | /claude check | /claude upgrade | /claude restart"
 	codexUpgradeCommandUsage  = "usage: /codex | /codex check | /codex upgrade | /codex restart"
+	dshUpgradeCommandUsage    = "usage: /dsh upgrade [check] | /dsh restart"
+	agyUpgradeCommandUsage    = "usage: /agy upgrade [check] | /agy restart"
 )
 
 func (s backendUpgradeService) commandClaude(msg *feishu.InboundMessage, args []string) error {
@@ -142,6 +146,97 @@ func (s backendUpgradeService) loadClaudeUpgradeView(ctx context.Context, includ
 func (s backendUpgradeService) loadCodexUpgradeView(ctx context.Context, includeLatest bool) (upgraderender.UpgradeView, error) {
 	view, err := s.backendMaintenance["codex"].View(ctx, includeLatest)
 	return upgraderender.UpgradeView{Probe: view.Probe, BusyReason: view.BusyReason, Snapshot: view.Snapshot, Restart: view.Restart, LatestVersion: view.LatestVersion, LatestError: view.LatestError}, err
+}
+
+func (s backendUpgradeService) loadDSHUpgradeView(ctx context.Context, includeLatest bool) (upgraderender.UpgradeView, error) {
+	view, err := s.backendMaintenance["dsh"].View(ctx, includeLatest)
+	return upgraderender.UpgradeView{Probe: view.Probe, BusyReason: view.BusyReason, Snapshot: view.Snapshot, Restart: view.Restart, LatestVersion: view.LatestVersion, LatestError: view.LatestError}, err
+}
+
+func (s backendUpgradeService) loadAGYUpgradeView(ctx context.Context, includeLatest bool) (upgraderender.UpgradeView, error) {
+	view, err := s.backendMaintenance["agy"].View(ctx, includeLatest)
+	return upgraderender.UpgradeView{Probe: view.Probe, BusyReason: view.BusyReason, Snapshot: view.Snapshot, Restart: view.Restart, LatestVersion: view.LatestVersion, LatestError: view.LatestError}, err
+}
+
+func (s backendUpgradeService) commandDSH(msg *feishu.InboundMessage, args []string) error {
+	return s.commandBridgeUpgrade(msg, args, dshUpgradeCommandUsage, dshUpgradePendingKind, "dsh-upgrade",
+		upgraderender.DSHSpec, s.loadDSHUpgradeView, s.startDSHRestartFromMessage)
+}
+
+func (s backendUpgradeService) commandAGY(msg *feishu.InboundMessage, args []string) error {
+	return s.commandBridgeUpgrade(msg, args, agyUpgradeCommandUsage, agyUpgradePendingKind, "agy-upgrade",
+		upgraderender.AGYSpec, s.loadAGYUpgradeView, s.startAGYRestartFromMessage)
+}
+
+func (s backendUpgradeService) commandBridgeUpgrade(
+	msg *feishu.InboundMessage,
+	args []string,
+	usage, pendingKind, idPrefix string,
+	spec upgraderender.Spec,
+	loadView func(context.Context, bool) (upgraderender.UpgradeView, error),
+	restart func(*feishu.InboundMessage) error,
+) error {
+	if msg == nil {
+		return nil
+	}
+	if len(args) == 0 || len(args) > 2 {
+		return errors.New(usage)
+	}
+	switch strings.ToLower(strings.TrimSpace(args[0])) {
+	case "restart":
+		if len(args) != 1 {
+			return errors.New(usage)
+		}
+		return restart(msg)
+	case "upgrade":
+	default:
+		return errors.New(usage)
+	}
+	prepareUpgrade := true
+	if len(args) == 2 {
+		if strings.ToLower(strings.TrimSpace(args[1])) != "check" {
+			return errors.New(usage)
+		}
+		prepareUpgrade = false
+	}
+	sessionKey := s.sessionKey(msg)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	view, err := loadView(ctx, true)
+	if err != nil {
+		return err
+	}
+	if !prepareUpgrade {
+		card := s.presentation.renderUpgradeStatusCard(spec, sessionKey, view, true)
+		_, err = s.replyCard(context.Background(), msg.MessageID, card, s.replyInThread())
+		return err
+	}
+	card, pendingID, err := s.presentation.prepareUpgradeCard(spec, pendingKind, idPrefix, sessionKey, msg.UserID, view)
+	if err != nil {
+		return err
+	}
+	msgID, err := s.replyCard(context.Background(), msg.MessageID, card, s.replyInThread())
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(pendingID) != "" {
+		if err := s.forms.SaveDraft(pendingID, nil, "", 0, msgID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func isBackendUpgradeArgs(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(args[0])) {
+	case "upgrade", "restart":
+		return true
+	default:
+		return false
+	}
 }
 
 func (s backendUpgradeService) commandCodex(msg *feishu.InboundMessage, args []string) error {

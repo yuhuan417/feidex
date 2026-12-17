@@ -141,6 +141,11 @@ func (s DSHStatusService) RenderCard(sessionKey, notice string) map[string]any {
 			Type:  "default",
 			Value: map[string]any{"action": "menu.dsh_status", "session_key": sessionKey},
 		},
+		{
+			Text:  commandLabel("管理升级", "/dsh upgrade"),
+			Type:  "default",
+			Value: map[string]any{"action": "dsh_upgrade.check", "session_key": sessionKey},
+		},
 	}
 	return appmenuutil.PageCard{
 		Node:       "menu.dsh_status",
@@ -165,7 +170,7 @@ func (s DSHStatusService) CommandDSH(msg *feishu.InboundMessage, args []string) 
 		switch strings.ToLower(strings.TrimSpace(args[0])) {
 		case "check", "status":
 			if len(args) > 1 {
-				return fmt.Errorf("usage: /dsh | /dsh check | /dsh reconnect")
+				return fmt.Errorf("usage: /dsh | /dsh check | /dsh reconnect | /dsh upgrade [check] | /dsh restart")
 			}
 			if core := s.currentCore(); core != nil {
 				ctx, cancel := context.WithTimeout(s.baseCtx(), 10*time.Second)
@@ -180,7 +185,7 @@ func (s DSHStatusService) CommandDSH(msg *feishu.InboundMessage, args []string) 
 			}
 		case "reconnect":
 			if len(args) > 1 {
-				return fmt.Errorf("usage: /dsh | /dsh check | /dsh reconnect")
+				return fmt.Errorf("usage: /dsh | /dsh check | /dsh reconnect | /dsh upgrade [check] | /dsh restart")
 			}
 			if core := s.currentCore(); core != nil {
 				ctx, cancel := context.WithTimeout(s.baseCtx(), 15*time.Second)
@@ -194,7 +199,7 @@ func (s DSHStatusService) CommandDSH(msg *feishu.InboundMessage, args []string) 
 				notice = "DSH runtime 未初始化。"
 			}
 		default:
-			return fmt.Errorf("usage: /dsh | /dsh check | /dsh reconnect")
+			return fmt.Errorf("usage: /dsh | /dsh check | /dsh reconnect | /dsh upgrade [check] | /dsh restart")
 		}
 	}
 	card := s.RenderCard(sessionKey, notice)

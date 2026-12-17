@@ -6,9 +6,10 @@ import (
 )
 
 type RuntimeFacts struct {
-	SwitchBlockedReason                 string
-	MessageTraffic                      int
-	CodexMaintenance, ClaudeMaintenance bool
+	SwitchBlockedReason                                 string
+	MessageTraffic                                      int
+	CodexMaintenance, ClaudeMaintenance, DSHMaintenance bool
+	AGYMaintenance                                      bool
 }
 type ActivityRepository interface {
 	Sessions() []*conversation.Session
@@ -27,6 +28,10 @@ func (q Query) Activity(includeSessions bool) Activity {
 		activity.MaintenanceBlockedReason = "当前正在执行 Codex 维护，请稍后再切换 backend"
 	} else if facts.ClaudeMaintenance {
 		activity.MaintenanceBlockedReason = "当前正在执行 Claude 维护，请稍后再切换 backend"
+	} else if facts.DSHMaintenance {
+		activity.MaintenanceBlockedReason = "当前正在执行 DSH 维护，请稍后再切换 backend"
+	} else if facts.AGYMaintenance {
+		activity.MaintenanceBlockedReason = "当前正在执行 AGY 维护，请稍后再切换 backend"
 	}
 	if !includeSessions {
 		return activity

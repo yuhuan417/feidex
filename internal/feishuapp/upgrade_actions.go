@@ -3,6 +3,7 @@ package feishuapp
 import (
 	"context"
 	"feidex/internal/application/backendmaintenance"
+	"strings"
 	"time"
 
 	appbackend "feidex/internal/adapter/feishu/backend"
@@ -20,16 +21,20 @@ type backendUpgradeKind string
 const (
 	backendUpgradeClaude backendUpgradeKind = "claude"
 	backendUpgradeCodex  backendUpgradeKind = "codex"
+	backendUpgradeDSH    backendUpgradeKind = "dsh"
+	backendUpgradeAGY    backendUpgradeKind = "agy"
 )
 
 // backendUpgradeHooks are the per-backend runtime operations the shared card
 // actions call. Everything else is derived from spec.
 type backendUpgradeHooks struct {
-	spec        upgraderender.Spec
-	pendingKind string
-	rawCommand  string
-	patchLog    string
-	loadView    func(ctx context.Context, includeLatest bool) (upgraderender.UpgradeView, error)
+	spec           upgraderender.Spec
+	pendingKind    string
+	statusCommand  string
+	checkCommand   string
+	prepareCommand string
+	patchLog       string
+	loadView       func(ctx context.Context, includeLatest bool) (upgraderender.UpgradeView, error)
 }
 
 type upgradeActionCommandCompleter func(
@@ -42,44 +47,105 @@ type upgradeActionCommandCompleter func(
 
 func upgradeHooksFor(backendupgrades backendUpgradeService, kind backendUpgradeKind) backendUpgradeHooks {
 	svc := backendupgrades
-	if kind == backendUpgradeClaude {
+	switch kind {
+	case backendUpgradeClaude:
 		return backendUpgradeHooks{
-			spec:        upgraderender.ClaudeSpec,
-			pendingKind: claudeUpgradePendingKind,
-			rawCommand:  "/claude",
-			patchLog:    "claude upgrade panel patch failed",
-			loadView:    svc.loadClaudeUpgradeView,
+			spec:           upgraderender.ClaudeSpec,
+			pendingKind:    claudeUpgradePendingKind,
+			statusCommand:  "/claude",
+			checkCommand:   "/claude check",
+			prepareCommand: "/claude upgrade",
+			patchLog:       "claude upgrade panel patch failed",
+			loadView:       svc.loadClaudeUpgradeView,
+		}
+	case backendUpgradeDSH:
+		return backendUpgradeHooks{
+			spec:           upgraderender.DSHSpec,
+			pendingKind:    dshUpgradePendingKind,
+			checkCommand:   "/dsh upgrade check",
+			prepareCommand: "/dsh upgrade",
+			patchLog:       "dsh upgrade panel patch failed",
+			loadView:       svc.loadDSHUpgradeView,
+		}
+	case backendUpgradeAGY:
+		return backendUpgradeHooks{
+			spec:           upgraderender.AGYSpec,
+			pendingKind:    agyUpgradePendingKind,
+			checkCommand:   "/agy upgrade check",
+			prepareCommand: "/agy upgrade",
+			patchLog:       "agy upgrade panel patch failed",
+			loadView:       svc.loadAGYUpgradeView,
 		}
 	}
 	return backendUpgradeHooks{
-		spec:        upgraderender.CodexSpec,
-		pendingKind: codexUpgradePendingKind,
-		rawCommand:  "/codex",
-		patchLog:    "codex upgrade panel patch failed",
-		loadView:    svc.loadCodexUpgradeView,
+		spec:           upgraderender.CodexSpec,
+		pendingKind:    codexUpgradePendingKind,
+		statusCommand:  "/codex",
+		checkCommand:   "/codex check",
+		prepareCommand: "/codex upgrade",
+		patchLog:       "codex upgrade panel patch failed",
+		loadView:       svc.loadCodexUpgradeView,
 	}
 }
 
 func (s backendUpgradeService) completeMenuUpgrade(kind backendUpgradeKind, action *feishu.CardAction, complete upgradeActionCommandCompleter) (*callback.CardActionTriggerResponse, error) {
 	h := upgradeHooksFor(s, kind)
 	return s.completeUpgradeAsyncAction(h, action,
-		h.rawCommand,
+		h.statusCommand,
 		"正在加载 "+h.spec.Name+" 状态",
 		"正在读取本机 "+h.spec.Name+" 状态，请稍候。", complete)
 }
 
 func (s backendUpgradeService) completeUpgradeRefresh(kind backendUpgradeKind, action *feishu.CardAction, complete upgradeActionCommandCompleter) (*callback.CardActionTriggerResponse, error) {
 	h := upgradeHooksFor(s, kind)
+	if strings.TrimSpace(h.statusCommand) == "" {
+		return s.completeLocalUpgradeRefresh(h, action)
+	}
 	return s.completeUpgradeAsyncAction(h, action,
-		h.rawCommand,
+		h.statusCommand,
 		"正在刷新 "+h.spec.Name+" 状态",
 		"正在刷新本机 "+h.spec.Name+" 状态，请稍候。", complete)
+}
+
+func (s backendUpgradeService) completeLocalUpgradeRefresh(h backendUpgradeHooks, action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
+	render := s.presentation
+	sessionKey := actionSessionKey(action)
+	if action == nil || strings.TrimSpace(action.MessageID) == "" {
+		ctx, cancel := context.WithTimeout(s.lifecycle.Context(), 20*time.Second)
+		defer cancel()
+		view, err := h.loadView(ctx, false)
+		if err != nil {
+			return &callback.CardActionTriggerResponse{
+				Toast: &callback.Toast{Type: "error", Content: err.Error()},
+				Card:  rawCard(render.renderUpgradeFailedCard(h.spec, sessionKey, err.Error())),
+			}, nil
+		}
+		return &callback.CardActionTriggerResponse{
+			Toast: &callback.Toast{Type: "info", Content: "已刷新 " + h.spec.Name + " 状态"},
+			Card:  rawCard(render.renderUpgradeStatusCard(h.spec, sessionKey, view, false)),
+		}, nil
+	}
+	messageID := strings.TrimSpace(action.MessageID)
+	s.lifecycle.Run(func() {
+		ctx, cancel := context.WithTimeout(s.lifecycle.Context(), 20*time.Second)
+		defer cancel()
+		view, err := h.loadView(ctx, false)
+		if err != nil {
+			patchMaintenanceCard(s.lifecycle.Context(), string(s.frontendID), s.runner, messageID, render.renderUpgradeFailedCard(h.spec, sessionKey, err.Error()), h.patchLog)
+			return
+		}
+		patchMaintenanceCard(s.lifecycle.Context(), string(s.frontendID), s.runner, messageID, render.renderUpgradeStatusCard(h.spec, sessionKey, view, false), h.patchLog)
+	}, s.asyncRunner)
+	return &callback.CardActionTriggerResponse{
+		Toast: &callback.Toast{Type: "info", Content: "正在刷新 " + h.spec.Name + " 状态"},
+		Card:  rawCard(render.renderUpgradePreparingCard(h.spec, "正在刷新本机 "+h.spec.Name+" 状态，请稍候。")),
+	}, nil
 }
 
 func (s backendUpgradeService) completeUpgradeCheck(kind backendUpgradeKind, action *feishu.CardAction, complete upgradeActionCommandCompleter) (*callback.CardActionTriggerResponse, error) {
 	h := upgradeHooksFor(s, kind)
 	return s.completeUpgradeAsyncAction(h, action,
-		h.rawCommand+" check",
+		h.checkCommand,
 		"正在检查 "+h.spec.Name+" 自升级命令",
 		"正在检查 "+h.spec.Name+" 自升级命令，请稍候。", complete)
 }
@@ -87,7 +153,7 @@ func (s backendUpgradeService) completeUpgradeCheck(kind backendUpgradeKind, act
 func (s backendUpgradeService) completeUpgradePrepare(kind backendUpgradeKind, action *feishu.CardAction, complete upgradeActionCommandCompleter) (*callback.CardActionTriggerResponse, error) {
 	h := upgradeHooksFor(s, kind)
 	return s.completeUpgradeAsyncAction(h, action,
-		h.rawCommand+" upgrade",
+		h.prepareCommand,
 		"正在准备自升级确认",
 		"正在准备自升级确认，请稍候。", complete)
 }

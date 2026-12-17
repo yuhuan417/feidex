@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	dshadapter "feidex/internal/adapter/backend/dsh"
@@ -268,11 +269,23 @@ func (s *Service) ensureClient(ctx context.Context) (*dshrpc.Client, error) {
 func (s *Service) dial(ctx context.Context, socketPath string) (*dshrpc.Client, error) {
 	dialCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	return dshrpc.Dial(dialCtx, dshrpc.ClientOptions{
-		SocketPath:         socketPath,
-		OnNotification:     s.handleNotification,
-		OnTransportFailure: s.handleTransportFailure,
+	var created atomic.Pointer[dshrpc.Client]
+	client, err := dshrpc.Dial(dialCtx, dshrpc.ClientOptions{
+		SocketPath:     socketPath,
+		OnNotification: s.handleNotification,
+		OnTransportFailure: func(err error) {
+			c := created.Load()
+			if c == nil {
+				return
+			}
+			s.handleTransportFailureFor(c, err)
+		},
 	})
+	if err != nil {
+		return nil, err
+	}
+	created.Store(client)
+	return client, nil
 }
 
 func (s *Service) markDisconnected(socketPath string, err error) {
@@ -367,8 +380,16 @@ func (s *Service) Close() error {
 }
 
 func (s *Service) handleTransportFailure(err error) {
+	s.handleTransportFailureFor(nil, err)
+}
+
+func (s *Service) handleTransportFailureFor(client *dshrpc.Client, err error) {
 	s.mu.Lock()
 	if s.closed {
+		s.mu.Unlock()
+		return
+	}
+	if client != nil && s.client != client {
 		s.mu.Unlock()
 		return
 	}

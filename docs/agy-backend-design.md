@@ -27,7 +27,7 @@ Feidex integrates Google Antigravity (`agy`) as a first-class backend (`backend 
 | Skills | Cached from `available_commands_update` notifications |
 | Goal | Dispatches `"/goal <objective>"` via `session/prompt` |
 | Usage | `/usage` renders the account quota from `agy usage --json` (weekly / 5-hour buckets with reset times) plus per-session token usage tracked from `usage_update` (`used / size`); see [Quota](#quota) |
-| Status & diagnostics | `/agy`, `/agy check`, `/agy reconnect` |
+| Status & diagnostics | `/agy`, `/agy check`, `/agy reconnect`, `/agy upgrade [check]`, `/agy restart` |
 
 ## Quota
 

@@ -59,12 +59,34 @@ func (m *Manager) commandOrDefault() string {
 	return m.spec.CommandName
 }
 
-func (m *Manager) Probe(ctx context.Context) (Probe, error) {
-	command := m.commandOrDefault()
-	probe := Probe{Command: command}
-	commandPath, err := exec.LookPath(command)
+func (m *Manager) resolveCommand(ctx context.Context) (command, commandPath string, err error) {
+	if m.spec.ResolveCommand != nil {
+		command, commandPath, err = m.spec.ResolveCommand(ctx, m)
+		if err != nil {
+			return strings.TrimSpace(command), strings.TrimSpace(commandPath), err
+		}
+		return strings.TrimSpace(command), strings.TrimSpace(commandPath), nil
+	}
+	command = m.commandOrDefault()
+	commandPath, err = exec.LookPath(command)
 	if err != nil {
-		probe.Reason = "未找到 " + m.spec.CommandName + " 命令"
+		return command, "", err
+	}
+	return command, commandPath, nil
+}
+
+func (m *Manager) Probe(ctx context.Context) (Probe, error) {
+	command, commandPath, err := m.resolveCommand(ctx)
+	probe := Probe{Command: command}
+	if err != nil {
+		if strings.TrimSpace(probe.Command) == "" {
+			probe.Command = m.commandOrDefault()
+		}
+		if m.spec.ResolveCommand != nil {
+			probe.Reason = err.Error()
+		} else {
+			probe.Reason = "未找到 " + m.spec.CommandName + " 命令"
+		}
 		return probe, nil
 	}
 	probe.CommandPath = commandPath
@@ -78,18 +100,18 @@ func (m *Manager) Probe(ctx context.Context) (Probe, error) {
 		probe.CurrentVersion = commandVersion
 	}
 
-	version, err := m.currentVersion(ctx)
+	version, err := m.currentVersionFor(ctx, command, commandPath)
 	if err != nil {
 		probe.Reason = err.Error()
 		return probe, nil
 	}
-	if version == "" {
+	if version == "" && m.spec.CurrentVersion == nil {
 		probe.Reason = "无法读取 " + m.spec.CommandName + " 当前版本"
 		return probe, nil
 	}
 	probe.CurrentVersion = FirstNonEmpty(probe.CurrentVersion, version)
 
-	updateCommand, err := m.selfUpdateCommand(ctx)
+	updateCommand, err := m.updateCommandFor(ctx, command, commandPath)
 	if err != nil {
 		probe.Reason = err.Error()
 		return probe, nil
@@ -100,12 +122,26 @@ func (m *Manager) Probe(ctx context.Context) (Probe, error) {
 }
 
 func (m *Manager) LatestVersion(ctx context.Context) (string, error) {
-	if _, err := m.selfUpdateCommand(ctx); err != nil {
+	command, commandPath, err := m.resolveCommand(ctx)
+	if err != nil {
 		return "", fmt.Errorf("检查 %s 自升级命令失败: %w", m.spec.Name, err)
 	}
-	userAgent, err := m.spec.UserAgent(m, ctx)
-	if err != nil {
-		return "", fmt.Errorf("读取 %s 标准 User-Agent 失败: %w", m.spec.Name, err)
+	if _, err := m.updateCommandFor(ctx, command, commandPath); err != nil {
+		return "", fmt.Errorf("检查 %s 自升级命令失败: %w", m.spec.Name, err)
+	}
+	if m.spec.LatestVersion != nil {
+		version, err := m.spec.LatestVersion(ctx, m)
+		if err != nil {
+			return "", fmt.Errorf("查询 %s 最新版本失败: %w", m.spec.Name, err)
+		}
+		return strings.TrimSpace(version), nil
+	}
+	userAgent := ""
+	if m.spec.UserAgent != nil {
+		userAgent, err = m.spec.UserAgent(m, ctx)
+		if err != nil {
+			return "", fmt.Errorf("读取 %s 标准 User-Agent 失败: %w", m.spec.Name, err)
+		}
 	}
 	version, err := latestVersionLookup(ctx, m.spec.PackageName, userAgent)
 	if err != nil {
@@ -119,8 +155,14 @@ func (m *Manager) InstallVersion(ctx context.Context, version string) error {
 	if version != "" && version != selfUpdateTargetLatest {
 		return fmt.Errorf("%s 自升级不支持指定版本 %q", m.spec.Name, version)
 	}
-	command := m.commandOrDefault()
-	updateCommand, err := m.selfUpdateCommand(ctx)
+	command, commandPath, err := m.resolveCommand(ctx)
+	if err != nil {
+		return err
+	}
+	if m.spec.InstallLatest != nil {
+		return m.spec.InstallLatest(ctx, command, commandPath)
+	}
+	updateCommand, err := m.updateCommandFor(ctx, command, commandPath)
 	if err != nil {
 		return err
 	}
@@ -132,7 +174,17 @@ func (m *Manager) InstallVersion(ctx context.Context, version string) error {
 }
 
 func (m *Manager) currentVersion(ctx context.Context) (string, error) {
-	command := m.commandOrDefault()
+	command, commandPath, err := m.resolveCommand(ctx)
+	if err != nil {
+		return "", fmt.Errorf("读取当前版本失败: %w", err)
+	}
+	return m.currentVersionFor(ctx, command, commandPath)
+}
+
+func (m *Manager) currentVersionFor(ctx context.Context, command, commandPath string) (string, error) {
+	if m.spec.CurrentVersion != nil {
+		return m.spec.CurrentVersion(ctx, command, commandPath)
+	}
 	stdout, stderr, err := commandRunner(ctx, command, "--version")
 	if err != nil {
 		return "", fmt.Errorf("读取当前版本失败: %s", FirstNonEmpty(stderr, err.Error()))
@@ -144,9 +196,18 @@ func (m *Manager) currentVersion(ctx context.Context) (string, error) {
 	return version, nil
 }
 
-func (m *Manager) selfUpdateCommand(ctx context.Context) (string, error) {
-	command := m.commandOrDefault()
-	_, stderr, err := commandRunner(ctx, command, "update", "--help")
+func (m *Manager) updateCommandFor(ctx context.Context, command, commandPath string) (string, error) {
+	if m.spec.UpdateCommand != nil {
+		return m.spec.UpdateCommand(ctx, command, commandPath)
+	}
+	if m.spec.UpdateProbeArgs != nil && len(m.spec.UpdateProbeArgs) == 0 {
+		return "update", nil
+	}
+	args := m.spec.UpdateProbeArgs
+	if args == nil {
+		args = []string{"update", "--help"}
+	}
+	_, stderr, err := commandRunner(ctx, command, args...)
 	if err != nil {
 		return "", fmt.Errorf("当前 %s CLI 不支持 `update` 自升级命令: %s", m.spec.Name, FirstNonEmpty(stderr, err.Error()))
 	}

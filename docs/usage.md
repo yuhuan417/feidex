@@ -218,6 +218,18 @@
   - 通过 Claude CLI 自带升级命令更新，并做 runtime smoke test
 - `/claude restart`
   - 重启 Claude 运行时（空闲时）
+- `/dsh upgrade check`
+  - 检查 DSH CLI 与 `dsh web` 的升级状态和目标版本
+- `/dsh upgrade`
+  - 升级 DSH CLI（已安装 CLI 通过 npm，npx 回退刷新 `@deepseek-ai/dsh@latest`），并重启 `dsh web`
+- `/dsh restart`
+  - 空闲时重启 `dsh web` 并重新连接 Web Bridge
+- `/agy upgrade check`
+  - 检查 AGY CLI 的升级状态和目标版本
+- `/agy upgrade`
+  - 通过 `agy update` 升级，并重启 AGY ACP 连接
+- `/agy restart`
+  - 空闲时重启 AGY ACP 服务
 - `/session`
   - Claude session 菜单（对应 Codex 的 `/thread`）
 - `/session list` / `/session list all`

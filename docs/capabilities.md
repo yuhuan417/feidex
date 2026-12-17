@@ -56,7 +56,7 @@
 | `/menu`、`/help` | 本地处理 | 本地处理 | 本地处理 | 本地处理 | 四端走同一套注册表，并按 backend 过滤显示项。 |
 | 根菜单分组过滤 | 支持 | 支持 | 支持 | 支持 | `menu_specs.go` 基于当前 backend 过滤按钮。 |
 | `/backend` | 本地处理 | 本地处理 | 本地处理 | 本地处理 | frontend 级 backend 选择与切换，保留各 backend 独立 lineage。 |
-| `/quiet`、`/debug`、`/download`、`/upgrade`、`/status` | 本地处理 | 本地处理 | 本地处理 | 本地处理 | Feidex 本地产品能力；DSH 侧另有 `/dsh`，AGY 侧另有 `/agy`（连接状态/探测/重连）。 |
+| `/quiet`、`/debug`、`/download`、`/upgrade`、`/status` | 本地处理 | 本地处理 | 本地处理 | 本地处理 | Feidex 本地产品能力；DSH 侧另有 `/dsh`，AGY 侧另有 `/agy`（连接状态、探测、重连与后端升级）。 |
 | `/interrupt`、`/stop` | 本地入口，backend 特化 | 本地入口，backend 特化 | 本地入口，backend 特化 | 本地入口，backend 特化 | Codex 走 `turn/interrupt`；Claude 走 Claude runtime；DSH 与 AGY 走 `session/cancel`。 |
 | `/history` | 本地入口，backend 特化 | 本地入口，backend 特化 | 本地入口，backend 特化 | 本地入口，backend 特化 | Codex 读 `thread/read`；Claude 读本地 JSONL；DSH 读 `session/read`；AGY 通过 `session/load` 重放与本地 `agy` CLI 共享的历史。 |
 | `/usage` | 本地入口，backend 特化 | 本地入口，backend 特化 | 本地入口，backend 特化 | 本地入口，backend 特化 | 四端均可用；AGY 先展示 `agy usage --json` 的账户配额（weekly / 5 小时，60s 缓存），再展示 ACP `usage_update` (`used / size`) 的会话用量。 |
@@ -71,8 +71,8 @@
 | `/session ...` | 非本地 | 本地处理 | 本地处理 | 本地处理 | AGY 管理与本地 `agy` CLI 共享的持久化会话（不支持原生 fork）。 |
 | `/workspace sandbox`、`/workspace policy`、`/workspace multiagent` | 本地处理 | 非本地 | 非本地 | 非本地 | Claude、DSH 与 AGY 工作区默认配置均为 `permissions`。 |
 | `/workspace permissions` | 非本地 | 本地处理 | 本地处理 | 本地处理 | DSH 默认 `danger-full-access`；AGY 默认开启 `--dangerously-skip-permissions`，模式可设 `default` / `plan`。 |
-| `/dsh` | 非本地 | 非本地 | 本地处理 | 非本地 | 查看 DSH Web Bridge socket 状态、执行 `/dsh check` 探测和 `/dsh reconnect` 重连。 |
-| `/agy` | 非本地 | 非本地 | 非本地 | 本地处理 | 查看 AGY ACP 连接状态、权限跳过开关、执行 `/agy check` 探测和 `/agy reconnect` 重连。 |
+| `/dsh` | 非本地 | 非本地 | 本地处理 | 非本地 | 查看 DSH Web Bridge socket 状态，支持 `/dsh check`、`/dsh reconnect`、`/dsh upgrade [check]` 与 `/dsh restart`。 |
+| `/agy` | 非本地 | 非本地 | 非本地 | 本地处理 | 查看 AGY ACP 连接状态、权限跳过开关，支持 `/agy check`、`/agy reconnect`、`/agy upgrade [check]` 与 `/agy restart`。 |
 
 ## 会话 / 线程能力
 

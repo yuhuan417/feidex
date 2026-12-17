@@ -302,14 +302,21 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 	bindings.CodexUpgrade = codexUpgrade
 	smoke, active, current, create := feishuapp.ClaudeMaintenancePorts(frontend.Config(), frontend.ConfigMu(), frontend.Context, scope.RuntimeOwner, frontendConfigIndex, bindings.ClaudeFactory)
 	bindings.ClaudeMaintenance = &clauderuntime.Maintenance{Smoke: smoke, Active: active, Current: current, Create: create}
+	dshSmoke, dshActive, dshCore := feishuapp.DSHMaintenancePorts(frontend.Config(), frontend.ConfigMu(), scope.RuntimeOwner, frontendConfigIndex)
+	agySmoke, agyActive, agyCore := feishuapp.AGYMaintenancePorts(frontend.Config(), frontend.ConfigMu(), scope.RuntimeOwner, frontendConfigIndex, bindings.AGYFactory)
 	bindings.BackendMaintenance = make(map[string]*backendmaintenance.Service)
 	bindings.MaintenanceRunners = make(map[string]maintenance.OperationRunner)
 	maintenanceFrontend := identity.FrontendID(frontend.FrontendID())
 	maintenanceEffects := *scope.RuntimeOwner.EffectRunner
-	for kind, name := range map[string]string{"codex": "Codex", "claude": "Claude"} {
+	for kind, name := range map[string]string{"codex": "Codex", "claude": "Claude", "dsh": "DSH", "agy": "AGY"} {
 		spec := upgraderender.CodexSpec
-		if kind == "claude" {
+		switch kind {
+		case "claude":
 			spec = upgraderender.ClaudeSpec
+		case "dsh":
+			spec = upgraderender.DSHSpec
+		case "agy":
+			spec = upgraderender.AGYSpec
 		}
 		renderUpgrade := func(sessionKey string, snapshot appbackend.BackendUpgradeSnapshot) map[string]any {
 			return upgraderender.RenderUpgradeOperationCard(spec, sessionKey, snapshot)
@@ -327,6 +334,8 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 			Config: frontend.Config(), ConfigMu: frontend.ConfigMu(), Kind: kind,
 			Frontend: identity.FrontendID(frontend.FrontendID()), State: bindings.Maintenance,
 			CodexUpgrade: bindings.CodexUpgrade, ClaudeMaintenance: bindings.ClaudeMaintenance,
+			DSHActive: dshActive, DSHCore: dshCore, DSHSmoke: dshSmoke,
+			AGYActive: agyActive, AGYCore: agyCore, AGYSmoke: agySmoke,
 			RenderUpgrade: renderUpgrade, RenderRestart: renderRestart, PatchCard: patchCard,
 		})
 		service := &backendmaintenance.Service{Name: name, Kind: kind, Forms: bindings.Forms, Installer: installer, State: scope.RuntimeOwner.MaintenanceTrackers.Get(runtime.BackendKey(kind)), BusyReason: busy, Runtime: backendRuntime, Publisher: publisher}

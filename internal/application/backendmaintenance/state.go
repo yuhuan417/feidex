@@ -279,11 +279,103 @@ func (s MaintenanceStateService) ClaudeMaintenanceBlocksCommand(raw string) erro
 	return s.BlocksCommand(BackendKeyClaude, raw, "/claude", "Claude")
 }
 
+// DSH convenience wrappers
+
+func (s MaintenanceStateService) DSHMaintenanceTracker() State {
+	return s.MaintenanceTracker(BackendKeyDSH)
+}
+func (s MaintenanceStateService) DSHUpgradeState() BackendUpgradeSnapshot {
+	return s.UpgradeState(BackendKeyDSH)
+}
+func (s MaintenanceStateService) DSHRestartState() BackendRestartSnapshot {
+	return s.RestartState(BackendKeyDSH)
+}
+func (s MaintenanceStateService) DSHMaintenanceActive() bool {
+	return s.Active(BackendKeyDSH)
+}
+func (s MaintenanceStateService) BeginDSHUpgrade(snapshot BackendUpgradeSnapshot) bool {
+	return s.BeginUpgrade(BackendKeyDSH, snapshot)
+}
+func (s MaintenanceStateService) BeginDSHRestart(snapshot BackendRestartSnapshot) bool {
+	return s.BeginRestart(BackendKeyDSH, snapshot)
+}
+func (s MaintenanceStateService) UpdateDSHUpgrade(mutate func(*BackendUpgradeSnapshot)) BackendUpgradeSnapshot {
+	return s.UpdateUpgrade(BackendKeyDSH, mutate)
+}
+func (s MaintenanceStateService) UpdateDSHRestart(mutate func(*BackendRestartSnapshot)) BackendRestartSnapshot {
+	return s.UpdateRestart(BackendKeyDSH, mutate)
+}
+func (s MaintenanceStateService) FinishDSHUpgrade(result, message string) BackendUpgradeSnapshot {
+	return s.FinishUpgrade(BackendKeyDSH, result, message)
+}
+func (s MaintenanceStateService) FinishDSHRestart(result, message string) BackendRestartSnapshot {
+	return s.FinishRestart(BackendKeyDSH, result, message)
+}
+func (s MaintenanceStateService) DSHUpgradeRuntimeBusyReason() string {
+	return s.RuntimeBusyReason(BackendKeyDSH)
+}
+func (s MaintenanceStateService) EnsureDSHUpgradeReady() error {
+	return s.EnsureUpgradeReady(BackendKeyDSH, "DSH")
+}
+func (s MaintenanceStateService) DSHMaintenanceAllowsCommand(raw string) bool {
+	return s.AllowsCommand(raw, "/dsh")
+}
+func (s MaintenanceStateService) DSHMaintenanceBlocksCommand(raw string) error {
+	return s.BlocksCommand(BackendKeyDSH, raw, "/dsh", "DSH")
+}
+
+// AGY convenience wrappers
+
+func (s MaintenanceStateService) AGYMaintenanceTracker() State {
+	return s.MaintenanceTracker(BackendKeyAGY)
+}
+func (s MaintenanceStateService) AGYUpgradeState() BackendUpgradeSnapshot {
+	return s.UpgradeState(BackendKeyAGY)
+}
+func (s MaintenanceStateService) AGYRestartState() BackendRestartSnapshot {
+	return s.RestartState(BackendKeyAGY)
+}
+func (s MaintenanceStateService) AGYMaintenanceActive() bool {
+	return s.Active(BackendKeyAGY)
+}
+func (s MaintenanceStateService) BeginAGYUpgrade(snapshot BackendUpgradeSnapshot) bool {
+	return s.BeginUpgrade(BackendKeyAGY, snapshot)
+}
+func (s MaintenanceStateService) BeginAGYRestart(snapshot BackendRestartSnapshot) bool {
+	return s.BeginRestart(BackendKeyAGY, snapshot)
+}
+func (s MaintenanceStateService) UpdateAGYUpgrade(mutate func(*BackendUpgradeSnapshot)) BackendUpgradeSnapshot {
+	return s.UpdateUpgrade(BackendKeyAGY, mutate)
+}
+func (s MaintenanceStateService) UpdateAGYRestart(mutate func(*BackendRestartSnapshot)) BackendRestartSnapshot {
+	return s.UpdateRestart(BackendKeyAGY, mutate)
+}
+func (s MaintenanceStateService) FinishAGYUpgrade(result, message string) BackendUpgradeSnapshot {
+	return s.FinishUpgrade(BackendKeyAGY, result, message)
+}
+func (s MaintenanceStateService) FinishAGYRestart(result, message string) BackendRestartSnapshot {
+	return s.FinishRestart(BackendKeyAGY, result, message)
+}
+func (s MaintenanceStateService) AGYUpgradeRuntimeBusyReason() string {
+	return s.RuntimeBusyReason(BackendKeyAGY)
+}
+func (s MaintenanceStateService) EnsureAGYUpgradeReady() error {
+	return s.EnsureUpgradeReady(BackendKeyAGY, "AGY")
+}
+func (s MaintenanceStateService) AGYMaintenanceAllowsCommand(raw string) bool {
+	return s.AllowsCommand(raw, "/agy")
+}
+func (s MaintenanceStateService) AGYMaintenanceBlocksCommand(raw string) error {
+	return s.BlocksCommand(BackendKeyAGY, raw, "/agy", "AGY")
+}
+
 type BackendKey = backend.Key
 
 const (
 	BackendKeyCodex  = backend.KeyCodex
 	BackendKeyClaude = backend.KeyClaude
+	BackendKeyDSH    = backend.KeyDSH
+	BackendKeyAGY    = backend.KeyAGY
 )
 
 type BackendUpgradeSnapshot = backend.UpgradeSnapshot

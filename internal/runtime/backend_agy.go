@@ -73,12 +73,15 @@ func (agyRuntimeFacade) StartRuntime(ctx context.Context, _ BackendContext, hand
 	return nil
 }
 
-func (agyRuntimeFacade) MaintenanceActive(BackendContext) bool {
-	return false
+func (agyRuntimeFacade) MaintenanceActive(ctx BackendContext) bool {
+	return ctx.AGYMaintenanceActive != nil && ctx.AGYMaintenanceActive()
 }
 
-func (agyRuntimeFacade) MaintenanceBlocksCommand(BackendContext, string) error {
-	return nil
+func (agyRuntimeFacade) MaintenanceBlocksCommand(ctx BackendContext, raw string) error {
+	if ctx.MaintenanceBlocksCommand == nil {
+		return nil
+	}
+	return ctx.MaintenanceBlocksCommand(raw)
 }
 
 func (agyRuntimeFacade) IdleMaintenanceBlockedReason() string {

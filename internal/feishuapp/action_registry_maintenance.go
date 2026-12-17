@@ -16,7 +16,7 @@ type MaintenanceCardActionInputs struct {
 
 func backendUpgradeCommandCompleter(service appbackend.ActionService) upgradeActionCommandCompleter {
 	return func(action *feishu.CardAction, sessionKey, rawCommand, toastText string, preparingCard map[string]any, failureCard func(string, string) map[string]any, patchLog string) (*callback.CardActionTriggerResponse, error) {
-		return service.CompleteAsyncCommandAction(action, sessionKey, rawCommand, "menu.group.system", toastText, preparingCard, nil, failureCard, patchLog)
+		return service.CompleteAsyncCommandAction(action, sessionKey, rawCommand, "menu.group.backend", toastText, preparingCard, nil, failureCard, patchLog)
 	}
 }
 
@@ -90,6 +90,42 @@ func maintenanceCardActionHandlers(inputs MaintenanceCardActionInputs) map[strin
 		},
 		"claude_upgrade.cancel": func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
 			return backendUpgrades.completeUpgradeAction(backendUpgradeClaude, action, "claude_upgrade.cancel")
+		},
+		"dsh_upgrade.refresh": func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
+			return backendUpgrades.completeUpgradeRefresh(backendUpgradeDSH, action, complete)
+		},
+		"dsh_upgrade.check": func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
+			return backendUpgrades.completeUpgradeCheck(backendUpgradeDSH, action, complete)
+		},
+		"dsh_upgrade.prepare": func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
+			return backendUpgrades.completeUpgradePrepare(backendUpgradeDSH, action, complete)
+		},
+		"dsh_restart.run": func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
+			return backendUpgrades.completeRestartRun(backendUpgradeDSH, action)
+		},
+		"dsh_upgrade.confirm": func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
+			return backendUpgrades.completeUpgradeAction(backendUpgradeDSH, action, "dsh_upgrade.confirm")
+		},
+		"dsh_upgrade.cancel": func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
+			return backendUpgrades.completeUpgradeAction(backendUpgradeDSH, action, "dsh_upgrade.cancel")
+		},
+		"agy_upgrade.refresh": func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
+			return backendUpgrades.completeUpgradeRefresh(backendUpgradeAGY, action, complete)
+		},
+		"agy_upgrade.check": func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
+			return backendUpgrades.completeUpgradeCheck(backendUpgradeAGY, action, complete)
+		},
+		"agy_upgrade.prepare": func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
+			return backendUpgrades.completeUpgradePrepare(backendUpgradeAGY, action, complete)
+		},
+		"agy_restart.run": func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
+			return backendUpgrades.completeRestartRun(backendUpgradeAGY, action)
+		},
+		"agy_upgrade.confirm": func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
+			return backendUpgrades.completeUpgradeAction(backendUpgradeAGY, action, "agy_upgrade.confirm")
+		},
+		"agy_upgrade.cancel": func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
+			return backendUpgrades.completeUpgradeAction(backendUpgradeAGY, action, "agy_upgrade.cancel")
 		},
 	}
 }

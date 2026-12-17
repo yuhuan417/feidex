@@ -20,7 +20,14 @@ func frontendActivity(frontendquery frontend.Query, includeSessions bool) fronte
 
 func FrontendFacts(owner *frontendruntime.FrontendOwner, maintenanceService backendmaintenance.MaintenanceStateService) func() frontend.RuntimeFacts {
 	return func() frontend.RuntimeFacts {
-		return frontend.RuntimeFacts{SwitchBlockedReason: owner.BackendTransition.BackendSwitchBlockedReasonForTraffic(), MessageTraffic: owner.MessageTraffic(), CodexMaintenance: maintenanceService.CodexMaintenanceActive(), ClaudeMaintenance: maintenanceService.ClaudeMaintenanceActive()}
+		return frontend.RuntimeFacts{
+			SwitchBlockedReason: owner.BackendTransition.BackendSwitchBlockedReasonForTraffic(),
+			MessageTraffic:      owner.MessageTraffic(),
+			CodexMaintenance:    maintenanceService.CodexMaintenanceActive(),
+			ClaudeMaintenance:   maintenanceService.ClaudeMaintenanceActive(),
+			DSHMaintenance:      maintenanceService.DSHMaintenanceActive(),
+			AGYMaintenance:      maintenanceService.AGYMaintenanceActive(),
+		}
 	}
 }
 

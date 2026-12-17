@@ -162,10 +162,20 @@ func BuildCommandFeatureInputs(inputs CommandFeatureDependencies) CommandFeature
 		Help: func(msg *feishu.InboundMessage, args []string) error {
 			return handleHelpCommand(inputs.BindingScope.scope, inputs.ConfiguredBackend, inputs.MakeSessionKey, inputs.State, inputs.Effects, inputs.FrontendID, inputs.ReplyInThread, msg, args)
 		},
-		Codex:   inputs.BackendUpgrades.commandCodex,
-		Claude:  inputs.BackendUpgrades.commandClaude,
-		DSH:     inputs.DSHStatus.CommandDSH,
-		AGY:     inputs.AGYStatus.CommandAGY,
+		Codex:  inputs.BackendUpgrades.commandCodex,
+		Claude: inputs.BackendUpgrades.commandClaude,
+		DSH: func(msg *feishu.InboundMessage, args []string) error {
+			if isBackendUpgradeArgs(args) {
+				return inputs.BackendUpgrades.commandDSH(msg, args)
+			}
+			return inputs.DSHStatus.CommandDSH(msg, args)
+		},
+		AGY: func(msg *feishu.InboundMessage, args []string) error {
+			if isBackendUpgradeArgs(args) {
+				return inputs.BackendUpgrades.commandAGY(msg, args)
+			}
+			return inputs.AGYStatus.CommandAGY(msg, args)
+		},
 		Upgrade: inputs.Upgrades.CommandUpgrade,
 		MenuRoot: func(sessionKey string) (map[string]any, bool) {
 			return renderCommandMenuCardData(inputs.ConfiguredBackend(), title(sessionKey, "主菜单"), inputs.Renderer, sessionKey), true

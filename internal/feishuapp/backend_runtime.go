@@ -71,11 +71,19 @@ func backendRuntimeContextForApp(d BackendRuntimeDeps) backendruntime.BackendCon
 	}
 	ctx.CodexMaintenanceActive = func() bool { return d.maintenance.CodexMaintenanceActive() }
 	ctx.ClaudeMaintenanceActive = func() bool { return d.maintenance.ClaudeMaintenanceActive() }
+	ctx.DSHMaintenanceActive = func() bool { return d.maintenance.DSHMaintenanceActive() }
+	ctx.AGYMaintenanceActive = func() bool { return d.maintenance.AGYMaintenanceActive() }
 	ctx.MaintenanceBlocksCommand = func(raw string) error {
-		if d.view.configuredBackend() == domainbackend.BackendClaude {
+		switch d.view.configuredBackend() {
+		case domainbackend.BackendClaude:
 			return d.maintenance.ClaudeMaintenanceBlocksCommand(raw)
+		case domainbackend.BackendDSH:
+			return d.maintenance.DSHMaintenanceBlocksCommand(raw)
+		case domainbackend.BackendAGY:
+			return d.maintenance.AGYMaintenanceBlocksCommand(raw)
+		default:
+			return d.maintenance.CodexMaintenanceBlocksCommand(raw)
 		}
-		return d.maintenance.CodexMaintenanceBlocksCommand(raw)
 	}
 	ctx.DeferQueuedSubmissionsRecovery = func() bool { return codexRuntimeRecovering(d.codexRecovery) }
 	ctx.DropThreadLineageAfterFailure = func(err error) bool {
