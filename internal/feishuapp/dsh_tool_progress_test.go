@@ -65,3 +65,69 @@ func TestCompleteTurnItemProgressModeShowsDSHCommandDescription(t *testing.T) {
 		}
 	}
 }
+
+func TestCompleteTurnItemShowsDSHLLMRetryProgress(t *testing.T) {
+	a, ff, _ := newTestApp(t)
+	a.cfg.Feishu.Quiet = config.QuietModeProgress
+	sub := seedActiveSubmission(t, a, "sess-1", "thread-1", "turn-1")
+
+	a.bindings.TurnPresentation.NoteTurnStarted("sess-1", sub)
+	retryItem := func(retry int, reason string) turnitem.ProtocolItem {
+		return turnitem.NewProtocolItemWithID("dsh-retry-r-1", map[string]any{
+			"id":          "dsh-retry-r-1",
+			"type":        "llm_retry",
+			"status":      "retrying",
+			"retry":       retry,
+			"max_retries": 5,
+			"mode":        "normal",
+			"reason":      reason,
+		})
+	}
+	a.bindings.TurnPresentation.CompleteTurnItem(context.Background(), "thread-1", "turn-1", "dsh-retry-r-1", retryItem(1, "upstream timeout"))
+	if len(ff.replyCards) != 1 {
+		t.Fatalf("reply card count after first retry = %d, want 1", len(ff.replyCards))
+	}
+	if got := cardHeaderTitle(t, ff.replyCards[0]); !strings.Contains(got, turn.QuietWorkingCardTitle) {
+		t.Fatalf("working card title = %q, want to contain %q", got, turn.QuietWorkingCardTitle)
+	}
+	if body := cardMarkdownContent(t, ff.replyCards[0]); !strings.Contains(body, "网络/上游重试中（第 1/5 次）：upstream timeout") {
+		t.Fatalf("working card body after first retry = %q", body)
+	}
+
+	a.bindings.TurnPresentation.CompleteTurnItem(context.Background(), "thread-1", "turn-1", "dsh-retry-r-1", retryItem(2, "upstream timeout again"))
+	if len(ff.patchedCards) != 1 {
+		t.Fatalf("patched card count after second retry = %d, want 1", len(ff.patchedCards))
+	}
+	patchedBody := cardMarkdownContent(t, ff.patchedCards[0])
+	if !strings.Contains(patchedBody, "网络/上游重试中（第 2/5 次）：upstream timeout again") {
+		t.Fatalf("patched working card body = %q", patchedBody)
+	}
+	if strings.Contains(patchedBody, "第 1/5 次") {
+		t.Fatalf("patched working card kept stale retry line: %q", patchedBody)
+	}
+}
+
+func TestCompleteTurnItemVerboseModeShowsDSHLLMRetryCard(t *testing.T) {
+	a, ff, _ := newTestApp(t)
+	a.cfg.Feishu.Quiet = config.QuietModeVerbose
+	sub := seedActiveSubmission(t, a, "sess-1", "thread-1", "turn-1")
+
+	a.bindings.TurnPresentation.NoteTurnStarted("sess-1", sub)
+	a.bindings.TurnPresentation.CompleteTurnItem(context.Background(), "thread-1", "turn-1", "dsh-retry-r-1", turnitem.NewProtocolItemWithID("dsh-retry-r-1", map[string]any{
+		"id":     "dsh-retry-r-1",
+		"type":   "llm_retry",
+		"status": "retrying",
+		"retry":  3,
+		"mode":   "always",
+		"reason": "transport error",
+	}))
+	if len(ff.replyCards) != 1 {
+		t.Fatalf("reply card count in verbose mode = %d, want 1", len(ff.replyCards))
+	}
+	if got := cardHeaderTitle(t, ff.replyCards[0]); !strings.Contains(got, "网络重试") {
+		t.Fatalf("verbose retry card title = %q", got)
+	}
+	if body := cardMarkdownContent(t, ff.replyCards[0]); !strings.Contains(body, "网络/上游重试中（第 3/∞ 次）：transport error") {
+		t.Fatalf("verbose retry card body = %q", body)
+	}
+}

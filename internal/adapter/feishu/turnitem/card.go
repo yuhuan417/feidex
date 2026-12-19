@@ -146,6 +146,8 @@ func TurnItemCardMeta(itemType string, isFinalAnswer bool) (string, string) {
 		return "Review 结果", "green"
 	case "context_compaction":
 		return "上下文压缩", "blue"
+	case "llm_retry":
+		return "网络重试", "orange"
 	default:
 		return TurnItemLabel(itemType), "blue"
 	}

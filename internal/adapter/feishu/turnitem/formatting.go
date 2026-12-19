@@ -98,6 +98,8 @@ func NormalizeTurnItemType(itemType string) string {
 	itemType = strings.ReplaceAll(itemType, "McpToolCall", "mcp_tool_call")
 	itemType = strings.ReplaceAll(itemType, "DynamicToolCall", "dynamic_tool_call")
 	itemType = strings.ReplaceAll(itemType, "CollabAgentToolCall", "collab_agent_tool_call")
+	itemType = strings.ReplaceAll(itemType, "LLMRetry", "llm_retry")
+	itemType = strings.ReplaceAll(itemType, "LlmRetry", "llm_retry")
 	itemType = strings.ReplaceAll(itemType, "UserMessage", "user_message")
 	itemType = strings.ReplaceAll(itemType, "AgentMessage", "agent_message")
 	itemType = strings.ReplaceAll(itemType, "CommandExecution", "command_execution")
@@ -112,6 +114,7 @@ func NormalizeTurnItemType(itemType string) string {
 	itemType = strings.ReplaceAll(itemType, "mcpToolCall", "mcp_tool_call")
 	itemType = strings.ReplaceAll(itemType, "dynamicToolCall", "dynamic_tool_call")
 	itemType = strings.ReplaceAll(itemType, "collabAgentToolCall", "collab_agent_tool_call")
+	itemType = strings.ReplaceAll(itemType, "llmRetry", "llm_retry")
 	itemType = strings.ReplaceAll(itemType, "userMessage", "user_message")
 	itemType = strings.ReplaceAll(itemType, "agentMessage", "agent_message")
 	itemType = strings.ReplaceAll(itemType, "commandExecution", "command_execution")
@@ -136,6 +139,8 @@ func TurnItemLabel(itemType string) string {
 		return "文件改动"
 	case "context_compaction":
 		return "上下文压缩"
+	case "llm_retry":
+		return "网络重试"
 	default:
 		if strings.TrimSpace(itemType) == "" {
 			return "事件"

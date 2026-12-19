@@ -1185,6 +1185,35 @@ func (s *Service) handleSessionEvent(ev dshrpc.SessionEventWire) {
 			s.deps.Lifecycle.AdoptExternalTurn(sessionKey, sessionID, turnID, sourceKind, preview)
 		}
 
+	case "llm/retry":
+		retry, ok := dshadapter.DecodeLLMRetry(ev)
+		if !ok {
+			return
+		}
+		s.mu.Lock()
+		turnID := st.ActiveTurnID
+		s.mu.Unlock()
+		if turnID == "" && retry.Turn > 0 {
+			turnID = fmt.Sprintf("dsh-turn-%s-%d", sessionID, retry.Turn)
+		}
+		if turnID == "" || s.deps.TurnStream == nil {
+			return
+		}
+		slog.Info("DSH llm retry scheduled",
+			"session_key", sessionKey,
+			"session_id", sessionID,
+			"turn_id", turnID,
+			"turn", retry.Turn,
+			"step", retry.Step,
+			"provider", retry.Provider,
+			"retry", retry.Retry,
+			"max_retries", retry.MaxRetries,
+			"mode", retry.Mode,
+			"delay_ms", retry.DelayMs,
+			"reason", retry.FailureReason(),
+		)
+		s.deps.TurnStream.CompleteTurnItem(s.baseCtx(), sessionID, turnID, buildDSHRetryItem(retry, ev.Seq))
+
 	case "tool/call":
 		tc, ok := dshadapter.DecodeToolCall(ev)
 		if !ok {
@@ -1546,6 +1575,42 @@ func buildDSHToolItem(tc dshadapter.DecodedToolCall, result *dshadapter.DecodedT
 			Type: "dynamic_tool_call",
 			Raw:  raw,
 		}
+	}
+}
+
+func buildDSHRetryItem(retry dshadapter.DecodedLLMRetry, seq int) turnitem.ProtocolItem {
+	itemID := strings.TrimSpace(retry.RetryID)
+	if itemID == "" {
+		itemID = fmt.Sprintf("retry-%d", seq)
+	}
+	itemID = "dsh-retry-" + itemID
+	raw := map[string]any{
+		"id":       itemID,
+		"type":     "llm_retry",
+		"status":   "retrying",
+		"retry":    retry.Retry,
+		"mode":     strings.TrimSpace(retry.Mode),
+		"provider": strings.TrimSpace(retry.Provider),
+		"delay_ms": retry.DelayMs,
+	}
+	if retry.MaxRetries > 0 {
+		raw["max_retries"] = retry.MaxRetries
+	}
+	if reason := retry.FailureReason(); reason != "" {
+		raw["reason"] = reason
+	}
+	if retry.Failure != nil {
+		if code := strings.TrimSpace(retry.Failure.Code); code != "" {
+			raw["failure_code"] = code
+		}
+		if retry.Failure.Status > 0 {
+			raw["http_status"] = retry.Failure.Status
+		}
+	}
+	return turnitem.ProtocolItem{
+		ID:   itemID,
+		Type: "llm_retry",
+		Raw:  raw,
 	}
 }
 

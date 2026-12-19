@@ -34,6 +34,7 @@ DSH Web Agent runtime & persistent session store (shared with browser Web UI)
 4. **能力对齐与已知差异**：
    - 支持：`/session` (`list`/`new`/`fork`/`resume`/`permissions`)、`/workspace permissions`、steer、`/stop`、`/history`、`/usage`、`/model` (`provider::model` + `reasoningEffort` + `model_options`)、`/effort`、`/plan`、`/goal`、`/compact`、`/skills`、`/dsh` (`check`/`reconnect`)、与 `codex`/`claude` 自由切换并保留独立 lineage。
    - 工具过程可见性：DSH 的 `tool/call` 只带工具名与原始参数，没有 Codex 的 `commandActions`。`internal/runtime/dsh` 会把 shell 工具必填的 `description` 写进 `command_execution` item，Quiet Mode `progress` 因而在 `工作中` 卡里渲染 `Run: <description>`；其余工具（`read`/`write`/`edit`/`grep`/`glob`/`read_image`/`web_search`/`web_fetch`/`job_*`/goal/schedule/subagent/`present` 等）按共享的 dynamic tool 分类渲染成 `Read`/`Search`/`Fetch`/`Present` 等行为行。命令原文只在 verbose 模式的 `命令执行` 卡片里出现；Web 端按 step 聚合的“运行命令”段落不复制成飞书消息。
+   - 上游重试可见性：`internal/runtime/dsh` 消费 DSH 的 `llm/retry` 事件，在 `progress` 模式的 `工作中` 卡或 verbose 模式的过程卡片中显示 `网络/上游重试中（第 N/M 次）：<原因>`（always 模式上限显示为 `∞`），避免上游超时连续重试时飞书侧长时间静默；normal/final 模式不额外显示。
    - 有意隐藏/差异：不暴露 `/review`、`/fast`、`/thread multiagent`、`/workspace multiagent`、MCP elicitation 和辅助模型配置；DSH 审批仅支持「允许一次」(`allowed-once`) /「拒绝」(`rejected`) /「取消」(`cancelled`)，不提供单工具会话级放行；`/dsh` 在连接管理之外提供 `/dsh upgrade [check]` 与 `/dsh restart`，只有显式升级或重启操作才会停止并重新拉起 `dsh web`。
 
 ### 自动启动与可用性语义

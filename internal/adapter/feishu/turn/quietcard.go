@@ -164,6 +164,8 @@ func BuildWorkingCardLines(itemID string, item map[string]any, workspaceCwd stri
 		return WorkingItemKey(itemID), turnitem.BuildClaudeQuietDynamicToolLines(turnitem.StringValue(item["tool"]), item["input"], workspaceCwd)
 	case "context_compaction":
 		return WorkingItemKey(itemID), []string{"Context compaction..."}
+	case "llm_retry":
+		return WorkingItemKey(itemID), []string{turnitem.BuildLLMRetryDisplayText(item)}
 	default:
 		return WorkingItemKey(itemID), nil
 	}

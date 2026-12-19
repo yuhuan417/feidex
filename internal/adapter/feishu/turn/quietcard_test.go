@@ -557,3 +557,19 @@ func TestWorkingCardLinesIncludeCommandDescription(t *testing.T) {
 		t.Fatalf("working card lines = %#v", lines)
 	}
 }
+
+func TestWorkingCardLinesIncludeLLMRetryStatus(t *testing.T) {
+	prefix, lines := BuildWorkingCardLines("dsh-retry-r-1", map[string]any{
+		"type":        "llm_retry",
+		"retry":       2,
+		"max_retries": 5,
+		"mode":        "normal",
+		"reason":      "upstream timeout",
+	}, "")
+	if prefix != "item:dsh-retry-r-1" {
+		t.Fatalf("retry prefix = %q", prefix)
+	}
+	if len(lines) != 1 || lines[0] != "网络/上游重试中（第 2/5 次）：upstream timeout" {
+		t.Fatalf("retry working card lines = %#v", lines)
+	}
+}

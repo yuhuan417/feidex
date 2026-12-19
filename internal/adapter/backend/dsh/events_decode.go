@@ -2,6 +2,7 @@ package dsh
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"feidex/internal/dshrpc"
@@ -22,6 +23,48 @@ type DecodedTurnEnd struct {
 			Message string `json:"message"`
 		} `json:"error,omitempty"`
 	} `json:"reason"`
+}
+
+// DecodedLLMRetryFailure is the provider or transport failure snapshot on an
+// `llm/retry` event.
+type DecodedLLMRetryFailure struct {
+	Message              string `json:"message"`
+	Code                 string `json:"code"`
+	Status               int    `json:"status,omitempty"`
+	ProviderRetryAfterMs int    `json:"providerRetryAfterMs,omitempty"`
+}
+
+// DecodedLLMRetry is the payload of a DSH `llm/retry` event. Normal mode
+// carries maxRetries; always mode retries without a finite budget.
+type DecodedLLMRetry struct {
+	RetryID    string                  `json:"retryId"`
+	Turn       int                     `json:"turn"`
+	Step       int                     `json:"step"`
+	Provider   string                  `json:"provider"`
+	Mode       string                  `json:"mode"`
+	PolicyKey  string                  `json:"policyKey"`
+	Retry      int                     `json:"retry"`
+	MaxRetries int                     `json:"maxRetries,omitempty"`
+	DelayMs    int                     `json:"delayMs"`
+	Failure    *DecodedLLMRetryFailure `json:"failure,omitempty"`
+}
+
+// FailureReason returns the most useful human-readable description of the
+// failure that scheduled this retry.
+func (r DecodedLLMRetry) FailureReason() string {
+	if r.Failure == nil {
+		return ""
+	}
+	if msg := strings.TrimSpace(r.Failure.Message); msg != "" {
+		return msg
+	}
+	if code := strings.TrimSpace(r.Failure.Code); code != "" {
+		return code
+	}
+	if r.Failure.Status > 0 {
+		return fmt.Sprintf("HTTP %d", r.Failure.Status)
+	}
+	return ""
 }
 
 // DecodedUserMessage is the payload of a DSH `user/message` event.
@@ -118,6 +161,18 @@ func DecodeTurnEnd(ev dshrpc.SessionEventWire) (DecodedTurnEnd, bool) {
 	var out DecodedTurnEnd
 	if err := json.Unmarshal(ev.Data, &out); err != nil {
 		return DecodedTurnEnd{}, false
+	}
+	return out, true
+}
+
+// DecodeLLMRetry parses an `llm/retry` event.
+func DecodeLLMRetry(ev dshrpc.SessionEventWire) (DecodedLLMRetry, bool) {
+	if ev.Type != "llm/retry" || len(ev.Data) == 0 {
+		return DecodedLLMRetry{}, false
+	}
+	var out DecodedLLMRetry
+	if err := json.Unmarshal(ev.Data, &out); err != nil {
+		return DecodedLLMRetry{}, false
 	}
 	return out, true
 }

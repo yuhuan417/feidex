@@ -201,3 +201,39 @@ func TestMapTurnEndStatus(t *testing.T) {
 		})
 	}
 }
+
+func TestDecodeLLMRetry(t *testing.T) {
+	retry, ok := DecodeLLMRetry(dshrpc.SessionEventWire{
+		Type: "llm/retry",
+		Data: json.RawMessage(`{"retryId":"r-1","turn":2,"step":1,"provider":"deepseek","mode":"normal","policyKey":"p","retry":2,"maxRetries":5,"delayMs":1500,"failure":{"message":" upstream timeout ","code":"TIMEOUT","status":504}}`),
+	})
+	if !ok {
+		t.Fatal("DecodeLLMRetry failed")
+	}
+	if retry.RetryID != "r-1" || retry.Turn != 2 || retry.Step != 1 || retry.Provider != "deepseek" ||
+		retry.Mode != "normal" || retry.Retry != 2 || retry.MaxRetries != 5 || retry.DelayMs != 1500 {
+		t.Fatalf("unexpected decoded retry: %+v", retry)
+	}
+	if got := retry.FailureReason(); got != "upstream timeout" {
+		t.Fatalf("FailureReason() = %q, want upstream timeout", got)
+	}
+
+	codeFallback, ok := DecodeLLMRetry(dshrpc.SessionEventWire{
+		Type: "llm/retry",
+		Data: json.RawMessage(`{"retryId":"r-2","mode":"always","retry":1,"delayMs":500,"failure":{"message":"","code":"RATE_LIMIT","status":429}}`),
+	})
+	if !ok {
+		t.Fatal("DecodeLLMRetry(always) failed")
+	}
+	if codeFallback.MaxRetries != 0 || codeFallback.FailureReason() != "RATE_LIMIT" {
+		t.Fatalf("unexpected always-mode retry: %+v reason=%q", codeFallback, codeFallback.FailureReason())
+	}
+
+	statusFallback := DecodedLLMRetry{Failure: &DecodedLLMRetryFailure{Status: 502}}
+	if got := statusFallback.FailureReason(); got != "HTTP 502" {
+		t.Fatalf("status fallback FailureReason() = %q, want HTTP 502", got)
+	}
+	if _, ok := DecodeLLMRetry(dshrpc.SessionEventWire{Type: "llm/retry", Data: json.RawMessage(`{bad`)}); ok {
+		t.Fatal("DecodeLLMRetry accepted malformed JSON")
+	}
+}

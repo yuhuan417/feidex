@@ -251,3 +251,56 @@ func TestBuildDSHToolItemCarriesShellDescriptionAndDynamicInput(t *testing.T) {
 		t.Fatalf("apply_patch changes = %#v, want 3 entries", patchRaw["changes"])
 	}
 }
+
+func TestDSHServiceConsumesLLMRetryEvent(t *testing.T) {
+	stream := &recordingTurnStream{}
+	svc := NewService(Deps{
+		Cfg:        config.DSHConfig{SocketPath: filepath.Join(t.TempDir(), "unused.sock"), AutoStart: autoStartFlag(false)},
+		TurnStream: stream,
+	})
+	defer svc.Close()
+
+	svc.mu.Lock()
+	svc.sessionsByKey["feishu:chat-1"] = &sessionState{
+		SessionKey:       "feishu:chat-1",
+		SessionID:        "sess-1",
+		LastSeq:          0,
+		ActiveTurnID:     "dsh-turn-sess-1-3",
+		ActiveTurnNumber: 3,
+		ToolCallByID:     map[string]dshadapter.DecodedToolCall{},
+	}
+	svc.sessionKeyByID["sess-1"] = "feishu:chat-1"
+	svc.mu.Unlock()
+
+	svc.handleSessionEvent(dshrpc.SessionEventWire{
+		SessionID: "sess-1",
+		Seq:       1,
+		Type:      "llm/retry",
+		Data:      json.RawMessage(`{"retryId":"retry-chain-1","turn":3,"step":1,"provider":"deepseek","mode":"normal","policyKey":"p","retry":1,"maxRetries":5,"delayMs":1000,"failure":{"message":"upstream timeout","code":"TIMEOUT","status":504}}`),
+	})
+	svc.handleSessionEvent(dshrpc.SessionEventWire{
+		SessionID: "sess-1",
+		Seq:       2,
+		Type:      "llm/retry",
+		Data:      json.RawMessage(`{"retryId":"retry-chain-1","turn":3,"step":1,"provider":"deepseek","mode":"normal","policyKey":"p","retry":2,"maxRetries":5,"delayMs":2000,"failure":{"message":"upstream timeout again","code":"TIMEOUT","status":504}}`),
+	})
+
+	stream.mu.Lock()
+	defer stream.mu.Unlock()
+	if len(stream.done) != 2 {
+		t.Fatalf("completed item count = %d, want 2", len(stream.done))
+	}
+	first := stream.done[0]
+	if first.Type != "llm_retry" || first.ID != "dsh-retry-retry-chain-1" {
+		t.Fatalf("first retry item = %+v", first)
+	}
+	firstRaw := first.Raw
+	if firstRaw["type"] != "llm_retry" || firstRaw["retry"] != 1 || firstRaw["max_retries"] != 5 ||
+		firstRaw["reason"] != "upstream timeout" {
+		t.Fatalf("first retry raw = %#v", firstRaw)
+	}
+	second := stream.done[1]
+	if second.ID != first.ID || second.Raw["retry"] != 2 || second.Raw["reason"] != "upstream timeout again" {
+		t.Fatalf("second retry item = %+v raw=%#v", second, second.Raw)
+	}
+}

@@ -106,6 +106,25 @@ func TestShouldDeliverTurnItemPayloadInQuietSupportsMCPLifecycle(t *testing.T) {
 	}
 }
 
+func TestShouldDeliverTurnItemPayloadInQuietKeepsLLMRetryOnlyInProgressAndVerbose(t *testing.T) {
+	payload := turnitem.CardPayload{
+		ItemType:         "llm_retry",
+		ProtocolItemType: "llm_retry",
+	}
+	if shouldDeliverTurnItemPayloadInQuiet(config.QuietModeProgress, payload) {
+		t.Fatal("expected LLM retry payload to stay folded into the progress working card")
+	}
+	if shouldDeliverTurnItemPayloadInQuiet(config.QuietModeNormal, payload) {
+		t.Fatal("expected LLM retry payload to be hidden in normal mode")
+	}
+	if shouldDeliverTurnItemPayloadInQuiet(config.QuietModeFinal, payload) {
+		t.Fatal("expected LLM retry payload to be hidden in final mode")
+	}
+	if !shouldDeliverTurnItemPayloadInQuiet(config.QuietModeVerbose, payload) {
+		t.Fatal("expected LLM retry payload to be delivered in verbose mode")
+	}
+}
+
 func TestUpdateQuietModePersistsConfig(t *testing.T) {
 	cfg := config.Default()
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")

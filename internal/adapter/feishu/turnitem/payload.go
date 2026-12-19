@@ -109,6 +109,8 @@ func BuildTurnItemCardPayload(itemID string, item map[string]any, workspaceCwd s
 		payload.DetailText = template.Detail
 		payload.Title = template.Title
 		payload.Color = template.Color
+	case "llm_retry":
+		payload.SummaryText = BuildLLMRetryDisplayText(item)
 	default:
 		summary, detail := SummarizeGenericTurnItem(itemType, item, workspaceCwd)
 		if strings.TrimSpace(summary) == "" && strings.TrimSpace(detail) == "" {
@@ -242,6 +244,10 @@ func SummarizeGenericTurnItem(itemType string, item map[string]any, workspaceCwd
 		summaryLines = append(summaryLines, SummarizeToolCallStatusLine(status))
 		detail := SummarizeToolCallDetail(tool, item["input"], item)
 		return strings.TrimSpace(strings.Join(TrimmedNonEmptyStrings(summaryLines), "\n")), detail
+	case "llm_retry":
+		if text := BuildLLMRetryDisplayText(item); text != "" {
+			return text, ""
+		}
 	case "web_search":
 		query := strings.TrimSpace(FirstNonEmpty(StringValue(item["query"]), PrettyJSON(item["action"])))
 		if query != "" {
