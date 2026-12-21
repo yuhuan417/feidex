@@ -338,3 +338,23 @@ func TestDSHStandardizedToolsProgressAndClassification(t *testing.T) {
 		})
 	}
 }
+
+func TestExitPlanModeProgressSuppressedWhileVerboseCardPreserved(t *testing.T) {
+	for _, toolName := range []string{"exit_plan_mode", "default_api:exit_plan_mode"} {
+		if lines := BuildClaudeQuietDynamicToolLines(toolName, map[string]any{"plan": "1. run"}, ""); len(lines) != 0 {
+			t.Fatalf("BuildClaudeQuietDynamicToolLines(%q) = %#v, want empty", toolName, lines)
+		}
+	}
+	template := BuildClaudeDynamicToolCardTemplate(map[string]any{
+		"type":   "dynamic_tool_call",
+		"tool":   "exit_plan_mode",
+		"status": "completed",
+		"input":  map[string]any{"plan": "1. start server"},
+	}, "")
+	if template.Title != "计划交互" || template.Color != "blue" {
+		t.Fatalf("template meta = (%q, %q), want (%q, %q)", template.Title, template.Color, "计划交互", "blue")
+	}
+	if !strings.Contains(template.Summary, "exit_plan_mode") {
+		t.Fatalf("template summary = %q, want to contain %q", template.Summary, "exit_plan_mode")
+	}
+}

@@ -1631,6 +1631,11 @@ func buildPromptBlocks(prompt string, imagePaths []string) ([]agyrpc.ContentBloc
 	return blocks, nil
 }
 
+func hasNonEmptyJSON(raw json.RawMessage) bool {
+	s := strings.TrimSpace(string(raw))
+	return s != "" && s != "null" && s != "{}" && s != "[]"
+}
+
 func mergeToolCallUpdate(prev, next agyrpc.SessionUpdate) agyrpc.SessionUpdate {
 	merged := prev
 	if strings.TrimSpace(next.ToolCallID) != "" {
@@ -1648,13 +1653,13 @@ func mergeToolCallUpdate(prev, next agyrpc.SessionUpdate) agyrpc.SessionUpdate {
 	if strings.TrimSpace(next.Status) != "" {
 		merged.Status = next.Status
 	}
-	if len(next.Args) > 0 && strings.TrimSpace(string(next.Args)) != "null" {
+	if hasNonEmptyJSON(next.Args) {
 		merged.Args = next.Args
 	}
-	if len(next.RawInput) > 0 && strings.TrimSpace(string(next.RawInput)) != "null" {
+	if hasNonEmptyJSON(next.RawInput) {
 		merged.RawInput = next.RawInput
 	}
-	if len(next.RawOutput) > 0 && strings.TrimSpace(string(next.RawOutput)) != "null" {
+	if hasNonEmptyJSON(next.RawOutput) {
 		merged.RawOutput = next.RawOutput
 	}
 	return merged
@@ -1662,22 +1667,40 @@ func mergeToolCallUpdate(prev, next agyrpc.SessionUpdate) agyrpc.SessionUpdate {
 
 func mapToolCallToProtocolItem(toolID string, upd agyrpc.SessionUpdate) turnitem.ProtocolItem {
 	name := strings.TrimSpace(upd.Name)
+	baseName := strings.TrimPrefix(strings.ToLower(name), "default_api:")
 	title := strings.TrimSpace(upd.Title)
 	kind := strings.ToLower(strings.TrimSpace(upd.Kind))
 	raw := map[string]any{
 		"status": strings.TrimSpace(upd.Status),
 	}
 
-	if kind == "execute" || strings.EqualFold(name, "run_command") {
+	if kind == "execute" || baseName == "run_command" {
 		raw["type"] = "commandExecution"
-		cmd := title
+		cmd := extractJSONField(upd.Args, "CommandLine", "command", "cmd", "script")
 		if cmd == "" {
-			cmd = extractJSONField(upd.Args, "CommandLine", "command")
+			cmd = extractJSONField(upd.RawInput, "CommandLine", "command", "cmd", "script")
 		}
 		if cmd == "" {
-			cmd = extractJSONField(upd.RawInput, "CommandLine", "command")
+			cmd = title
 		}
 		raw["command"] = cmd
+		desc := extractJSONField(upd.Args, "toolSummary", "description", "Description")
+		if desc == "" {
+			desc = extractJSONField(upd.RawInput, "toolSummary", "description", "Description")
+		}
+		if desc == "" && title != "" && title != cmd && !strings.ContainsAny(title, "\r\n") {
+			desc = title
+		}
+		if desc != "" {
+			raw["description"] = desc
+		}
+		cwd := extractJSONField(upd.Args, "Cwd", "cwd", "workdir")
+		if cwd == "" {
+			cwd = extractJSONField(upd.RawInput, "Cwd", "cwd", "workdir")
+		}
+		if cwd != "" {
+			raw["cwd"] = cwd
+		}
 		if out := extractToolOutputText(upd.RawOutput); out != "" {
 			raw["aggregatedOutput"] = out
 		}

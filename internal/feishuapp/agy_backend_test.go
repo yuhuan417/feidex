@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"feidex/internal/adapter/feishu/turn"
+	"feidex/internal/adapter/feishu/turnitem"
 	"feidex/internal/agyrpc"
 	appautoretry "feidex/internal/application/autoretry"
 	"feidex/internal/config"
@@ -798,4 +800,107 @@ func TestAGYAutoRetrySkipsUnauthenticatedAndQuotaErrors(t *testing.T) {
 	if !retry.HasPendingAutoRetry(key) {
 		t.Fatal("expected pending auto-retry after transient AGY failure")
 	}
+}
+
+func TestCompleteTurnItemProgressModeAGYRunCommandAndExitPlanMode(t *testing.T) {
+	t.Run("suppresses_exit_plan_mode_and_shows_run_command_summaries", func(t *testing.T) {
+		a, ff, _ := newTestApp(t)
+		a.cfg.Feishu.Quiet = config.QuietModeProgress
+		sub := seedActiveSubmission(t, a, "sess-agy-1", "thread-agy-1", "turn-agy-1")
+
+		a.bindings.TurnPresentation.NoteTurnStarted("sess-agy-1", sub)
+		a.bindings.TurnPresentation.CompleteTurnItem(context.Background(), "thread-agy-1", "turn-agy-1", "reason-1", turnitem.NewProtocolItemWithID("reason-1", map[string]any{
+			"id":      "reason-1",
+			"type":    "reasoning",
+			"summary": []string{"Checking server configuration."},
+		}))
+		if len(ff.replyCards) != 1 {
+			t.Fatalf("reply card count after reasoning = %d, want 1", len(ff.replyCards))
+		}
+		if body := cardMarkdownContent(t, ff.replyCards[0]); !strings.Contains(body, "思考中...") {
+			t.Fatalf("initial working card body = %q, want to contain %q", body, "思考中...")
+		}
+
+		a.bindings.TurnPresentation.CompleteTurnItem(context.Background(), "thread-agy-1", "turn-agy-1", "exit-1", turnitem.NewProtocolItemWithID("exit-1", map[string]any{
+			"id":     "exit-1",
+			"type":   "dynamicToolCall",
+			"tool":   "exit_plan_mode",
+			"status": "completed",
+			"input":  map[string]any{"plan": "1. start server"},
+		}))
+		if len(ff.replyCards) != 1 || len(ff.patchedCards) != 0 {
+			t.Fatalf("exit_plan_mode should not update working card: reply=%d patch=%d", len(ff.replyCards), len(ff.patchedCards))
+		}
+		if body := cardMarkdownContent(t, ff.replyCards[0]); !strings.Contains(body, "思考中...") || strings.Contains(body, "Exit plan mode") {
+			t.Fatalf("working card body after exit_plan_mode = %q", body)
+		}
+
+		a.bindings.TurnPresentation.CompleteTurnItem(context.Background(), "thread-agy-1", "turn-agy-1", "cmd-1", turnitem.NewProtocolItemWithID("cmd-1", map[string]any{
+			"id":          "cmd-1",
+			"type":        "commandExecution",
+			"command":     "ss -tlnp",
+			"description": "Check listening ports",
+			"status":      "completed",
+		}))
+		a.bindings.TurnPresentation.CompleteTurnItem(context.Background(), "thread-agy-1", "turn-agy-1", "cmd-2", turnitem.NewProtocolItemWithID("cmd-2", map[string]any{
+			"id":          "cmd-2",
+			"type":        "commandExecution",
+			"command":     "head -n 40 web/server.mjs",
+			"description": "Inspect web server entrypoint",
+			"status":      "completed",
+		}))
+		if len(ff.replyCards) != 1 || len(ff.patchedCards) != 2 {
+			t.Fatalf("card counts after commands: reply=%d patch=%d", len(ff.replyCards), len(ff.patchedCards))
+		}
+		body := cardMarkdownContent(t, ff.patchedCards[1])
+		for _, want := range []string{"Check listening ports", "Inspect web server entrypoint (`server.mjs`)"} {
+			if !strings.Contains(body, want) {
+				t.Fatalf("patched working card body %q missing %q", body, want)
+			}
+		}
+		for _, unwanted := range []string{"思考中...", "Exit plan mode"} {
+			if strings.Contains(body, unwanted) {
+				t.Fatalf("patched working card body %q should not contain %q", body, unwanted)
+			}
+		}
+	})
+
+	t.Run("reuses_reasoning_card_when_only_exit_plan_mode_precedes_final_answer", func(t *testing.T) {
+		a, ff, _ := newTestApp(t)
+		a.cfg.Feishu.Quiet = config.QuietModeProgress
+		sub := seedActiveSubmission(t, a, "sess-agy-2", "thread-agy-2", "turn-agy-2")
+
+		a.bindings.TurnPresentation.NoteTurnStarted("sess-agy-2", sub)
+		a.bindings.TurnPresentation.CompleteTurnItem(context.Background(), "thread-agy-2", "turn-agy-2", "reason-2", turnitem.NewProtocolItemWithID("reason-2", map[string]any{
+			"id":      "reason-2",
+			"type":    "reasoning",
+			"summary": []string{"Planning quick response."},
+		}))
+		a.bindings.TurnPresentation.CompleteTurnItem(context.Background(), "thread-agy-2", "turn-agy-2", "exit-2", turnitem.NewProtocolItemWithID("exit-2", map[string]any{
+			"id":     "exit-2",
+			"type":   "dynamicToolCall",
+			"tool":   "exit_plan_mode",
+			"status": "completed",
+			"input":  map[string]any{"plan": "1. answer"},
+		}))
+		a.bindings.TurnPresentation.CompleteTurnItem(context.Background(), "thread-agy-2", "turn-agy-2", "final-2", turnitem.NewProtocolItemWithID("final-2", map[string]any{
+			"id":    "final-2",
+			"type":  "agentMessage",
+			"phase": "final_answer",
+			"text":  "Server is listening on 192.0.2.10:8089.",
+		}))
+
+		if len(ff.replyCards) != 1 {
+			t.Fatalf("reply card count = %d, want 1 (reasoning card reused)", len(ff.replyCards))
+		}
+		if len(ff.patchedCards) != 1 {
+			t.Fatalf("patched card count = %d, want 1", len(ff.patchedCards))
+		}
+		if got := cardHeaderTitle(t, ff.patchedCards[0]); strings.Contains(got, turn.QuietWorkingCardTitle) {
+			t.Fatalf("final card title = %q, should replace working card title", got)
+		}
+		if body := cardMarkdownContent(t, ff.patchedCards[0]); !strings.Contains(body, "Server is listening on 192.0.2.10:8089.") || strings.Contains(body, "Exit plan mode") {
+			t.Fatalf("final card body = %q", body)
+		}
+	})
 }

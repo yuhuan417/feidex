@@ -305,9 +305,10 @@ func EntryPrefix(key string) string {
 //
 // Codex reports structured commandActions (read/list/search), which are
 // condensed into merged verb lines. Backends that report a human-written
-// command description (for example DSH's bash `description`) show that
-// description directly (without a redundant "Run:" prefix) and append concise
-// file/directory targets when the underlying shell command inspects files.
+// command description (for example DSH's bash `description` or AGY's
+// `toolSummary`) show that description directly (without a redundant "Run:"
+// prefix) and append concise file/directory targets when the underlying shell
+// command inspects files.
 func BuildQuietCommandExecutionLines(item map[string]any, workspaceCwd string) []string {
 	status := NormalizeWorkingStatus(item["status"])
 	if status != "completed" && status != "failed" {

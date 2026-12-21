@@ -572,3 +572,97 @@ func TestServiceRefreshResetsSessionsAndIgnoresStaleOldDisconnect(t *testing.T) 
 		t.Fatalf("server 2 methods = %v, want session/resume after Refresh", gotMethods)
 	}
 }
+
+func TestMapAGYRunCommandExtractsDescriptionAndAvoidsRawTitleLeak(t *testing.T) {
+	t.Run("merges_completed_empty_args_and_preserves_summary", func(t *testing.T) {
+		cmdLine := "echo line1\necho line2"
+		started := agyrpc.SessionUpdate{
+			SessionUpdate: "tool_call",
+			ToolCallID:    "tc-cmd-1",
+			Name:          "run_command",
+			Title:         cmdLine,
+			Kind:          "execute",
+			Status:        "in_progress",
+			Args:          json.RawMessage(`{"CommandLine":"echo line1\necho line2","toolSummary":"Print two lines"}`),
+		}
+		completed := agyrpc.SessionUpdate{
+			SessionUpdate: "tool_call_update",
+			ToolCallID:    "tc-cmd-1",
+			Status:        "completed",
+			Args:          json.RawMessage(`{}`),
+			RawOutput:     json.RawMessage(`{"output":"ok"}`),
+		}
+		item := mapToolCallToProtocolItem("tc-cmd-1", mergeToolCallUpdate(started, completed))
+		if item.Raw["type"] != "commandExecution" {
+			t.Fatalf("type = %v, want commandExecution", item.Raw["type"])
+		}
+		if item.Raw["command"] != cmdLine {
+			t.Fatalf("command = %q, want %q", item.Raw["command"], cmdLine)
+		}
+		if item.Raw["description"] != "Print two lines" {
+			t.Fatalf("description = %v, want %q", item.Raw["description"], "Print two lines")
+		}
+		if item.Raw["aggregatedOutput"] != "ok" {
+			t.Fatalf("aggregatedOutput = %v, want %q", item.Raw["aggregatedOutput"], "ok")
+		}
+	})
+
+	t.Run("raw_input_fallback_for_description_and_cwd", func(t *testing.T) {
+		started := agyrpc.SessionUpdate{
+			SessionUpdate: "tool_call",
+			ToolCallID:    "tc-cmd-2",
+			Name:          "default_api:run_command",
+			Status:        "completed",
+			RawInput:      json.RawMessage(`{"command":"go test ./...","description":"Run unit tests","Cwd":"/workspace/project"}`),
+		}
+		item := mapToolCallToProtocolItem("tc-cmd-2", started)
+		if item.Raw["type"] != "commandExecution" {
+			t.Fatalf("type = %v, want commandExecution", item.Raw["type"])
+		}
+		if item.Raw["command"] != "go test ./..." {
+			t.Fatalf("command = %v, want %q", item.Raw["command"], "go test ./...")
+		}
+		if item.Raw["description"] != "Run unit tests" {
+			t.Fatalf("description = %v, want %q", item.Raw["description"], "Run unit tests")
+		}
+		if item.Raw["cwd"] != "/workspace/project" {
+			t.Fatalf("cwd = %v, want %q", item.Raw["cwd"], "/workspace/project")
+		}
+	})
+
+	t.Run("omits_description_when_multiline_title_matches_command", func(t *testing.T) {
+		cmdLine := "echo step1\necho step2"
+		started := agyrpc.SessionUpdate{
+			SessionUpdate: "tool_call",
+			ToolCallID:    "tc-cmd-3",
+			Name:          "run_command",
+			Title:         cmdLine,
+			Kind:          "execute",
+			Status:        "completed",
+			Args:          json.RawMessage(`{"CommandLine":"echo step1\necho step2"}`),
+		}
+		item := mapToolCallToProtocolItem("tc-cmd-3", started)
+		if _, exists := item.Raw["description"]; exists {
+			t.Fatalf("expected description omitted, got %v", item.Raw["description"])
+		}
+	})
+
+	t.Run("uses_distinct_single_line_title_as_description", func(t *testing.T) {
+		started := agyrpc.SessionUpdate{
+			SessionUpdate: "tool_call",
+			ToolCallID:    "tc-cmd-4",
+			Name:          "run_command",
+			Title:         "Check port availability",
+			Kind:          "execute",
+			Status:        "completed",
+			Args:          json.RawMessage(`{"CommandLine":"ss -tlnp"}`),
+		}
+		item := mapToolCallToProtocolItem("tc-cmd-4", started)
+		if item.Raw["command"] != "ss -tlnp" {
+			t.Fatalf("command = %v, want %q", item.Raw["command"], "ss -tlnp")
+		}
+		if item.Raw["description"] != "Check port availability" {
+			t.Fatalf("description = %v, want %q", item.Raw["description"], "Check port availability")
+		}
+	})
+}

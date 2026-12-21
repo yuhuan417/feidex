@@ -814,8 +814,15 @@ func buildPlanToolProgressLines(toolName string, input any) []string {
 		return []string{"Enter plan mode"}
 	case "askuserquestion", "ask_question", "ask_user_question", "request_user_input":
 		return []string{"Ask for user input"}
-	case "exitplanmode", "exit_plan_mode":
+	case "exitplanmode":
 		return []string{"Exit plan mode"}
+	case "exit_plan_mode":
+		// AGY Orchestrator calls exit_plan_mode internally on every action turn
+		// to hand off from the planning model to the execution worker. Omit it
+		// from quiet working cards so it does not replace "思考中..." or leave a
+		// standalone "Exit plan mode" progress card; verbose mode still renders
+		// the full tool card via ClassifyDynamicTool.
+		return nil
 	default:
 		return nil
 	}
