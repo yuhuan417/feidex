@@ -408,6 +408,10 @@ func (s SubmissionQueueService) startSteerSubmissionAttempt(claude QueueClaudeCl
 	a := s.Deps
 	appState := a.AppState
 
+	activeTurnID := ""
+	if sess != nil {
+		activeTurnID = strings.TrimSpace(sess.ActiveTurnID)
+	}
 	turnID, err := appState.NextLocalID("claude-turn")
 	if err != nil || strings.TrimSpace(turnID) == "" {
 		if err == nil {
@@ -419,6 +423,9 @@ func (s SubmissionQueueService) startSteerSubmissionAttempt(claude QueueClaudeCl
 	updatedSess, err := s.bindClaudeSubmissionStartState(sessionKey, sess, sub, claudeThreadID, turnID)
 	if err != nil {
 		return nil, turnID, err
+	}
+	if a.TurnStream != nil && activeTurnID != "" {
+		a.TurnStream.NoteTurnSteered(activeTurnID)
 	}
 	a.MarkSubmissionRunningReactions(sub)
 

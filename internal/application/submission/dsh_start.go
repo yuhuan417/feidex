@@ -72,6 +72,9 @@ func (s SubmissionQueueService) StartNextDSHSubmissionWithFailureNoticeEx(sessio
 		if expectedTurnID == "" {
 			expectedTurnID = strings.TrimSpace(sess.ActiveTurnID)
 		}
+		if a.TurnStream != nil && expectedTurnID != "" {
+			a.TurnStream.NoteTurnSteered(expectedTurnID)
+		}
 		turnCtx, turnCancel := context.WithTimeout(a.context(), 30*time.Second)
 		err := dshClient.StartSteerTurn(turnCtx, sessionKey, sub.ID, threadID, expectedTurnID, promptText, imagePaths)
 		turnCancel()

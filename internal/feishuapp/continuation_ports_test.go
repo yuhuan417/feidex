@@ -28,7 +28,7 @@ func TestContinuationPortsReadCurrentBackendAndScopedConfiguration(t *testing.T)
 		t.Fatal(err)
 	}
 	store := appstate.NewScoped(persistent, "frontend", "codex")
-	deps := ContinuationPorts(cfg, mu, context.Background, store, owner, &appsubmission.SubmissionQueueService{}, "frontend", 0, nil)
+	deps := ContinuationPorts(cfg, mu, context.Background, store, owner, &appsubmission.SubmissionQueueService{}, "frontend", 0, nil, nil)
 	if got := deps.Backend(); got != "codex" {
 		t.Fatalf("configured backend = %q", got)
 	}
@@ -71,7 +71,7 @@ func TestContinuationPortsReadCurrentBackendAndScopedConfiguration(t *testing.T)
 
 func TestContinuationPortsSteerUsesCurrentClientAndTurn(t *testing.T) {
 	owner := frontendruntime.NewFrontendOwner()
-	deps := ContinuationPorts(config.Default(), &sync.RWMutex{}, context.Background, nil, owner, &appsubmission.SubmissionQueueService{}, "frontend", -1, nil)
+	deps := ContinuationPorts(config.Default(), &sync.RWMutex{}, context.Background, nil, owner, &appsubmission.SubmissionQueueService{}, "frontend", -1, nil, nil)
 	input := &domainsubmission.Submission{InputText: "follow up"}
 	if err := deps.Steer(context.Background(), "thread", "turn", input); err == nil {
 		t.Fatal("steer succeeded without a Codex client")
@@ -104,7 +104,7 @@ func TestContinuationPortsSteerUsesCurrentClientAndTurn(t *testing.T) {
 func TestContinuationPortsResolveForwardedAttachments(t *testing.T) {
 	cfg := config.Default()
 	client := &downloadFeishuStub{downloadPath: filepath.Join(t.TempDir(), "forwarded.png")}
-	deps := ContinuationPorts(cfg, &sync.RWMutex{}, context.Background, nil, frontendruntime.NewFrontendOwner(), &appsubmission.SubmissionQueueService{}, "frontend", -1, client)
+	deps := ContinuationPorts(cfg, &sync.RWMutex{}, context.Background, nil, frontendruntime.NewFrontendOwner(), &appsubmission.SubmissionQueueService{}, "frontend", -1, client, nil)
 	msg := &feishu.InboundMessage{MessageID: "root", Attachments: []feishu.Attachment{{Kind: "image", SourceMessageID: "forwarded"}, {Kind: "file"}}}
 	resolved, err := deps.ResolveInboundAttachments(msg, cfg.Workspaces[0].ID, "session")
 	if err != nil {

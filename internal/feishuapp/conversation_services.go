@@ -8,6 +8,7 @@ import (
 	codexadapter "feidex/internal/adapter/backend/codex"
 	dshadapter "feidex/internal/adapter/backend/dsh"
 	"feidex/internal/adapter/feishu/threadview"
+	appturnstream "feidex/internal/adapter/feishu/turnstream"
 	appstate "feidex/internal/adapter/storage/json/scoped"
 	"feidex/internal/application/conversation"
 	workspaceapp "feidex/internal/application/workspace"
@@ -37,6 +38,7 @@ type ConversationPortInputs struct {
 	ContinueClaude            func(string, string) error
 	ContinueDSH               func(string, string) error
 	ContinueAGY               func(string, string) error
+	TurnPresentation          *appturnstream.Service
 }
 
 func ConversationPorts(inputs ConversationPortInputs) conversation.Dependencies {
@@ -65,6 +67,11 @@ func ConversationPorts(inputs ConversationPortInputs) conversation.Dependencies 
 		domainbackend.BackendCodex: codexadapter.ConversationGateway{
 			Client:        func() (codexadapter.ConversationClient, error) { return runtime.requireCodexClient() },
 			Configuration: inputs.ConversationConfiguration,
+			OnSteer: func(turnID string) {
+				if inputs.TurnPresentation != nil {
+					inputs.TurnPresentation.NoteTurnSteered(turnID)
+				}
+			},
 		},
 	}}
 	return deps

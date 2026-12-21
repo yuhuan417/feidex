@@ -954,3 +954,52 @@ func TestBackgroundTaskRegisteredWithoutTurnKeepsSessionAnchors(t *testing.T) {
 	}
 	<-done
 }
+
+func TestRetirePreSteerTurnOutputClearsLastTextChunks(t *testing.T) {
+	var gotReuse []string
+	svc := NewService(Deps{
+		Context: context.Background,
+		Delivery: DeliveryDeps{
+			ReplyInThread: func(*domainsubmission.Submission) bool { return false },
+			SendFinalMessages: func(_ context.Context, _ *domainsubmission.Submission, _ string, _ []string, _ bool, reuseMessageIDs []string) []appdelivery.SentReplyChunk {
+				gotReuse = append([]string(nil), reuseMessageIDs...)
+				return []appdelivery.SentReplyChunk{{MessageID: "final-after-steer"}}
+			},
+		},
+		Lookup: LookupDeps{
+			FindSubmissionByTurn: func(threadID, turnID string) (string, *domainsubmission.Submission) {
+				if threadID != "thread-1" || turnID != "turn-1" {
+					return "", nil
+				}
+				return "session-1", &domainsubmission.Submission{ID: "sub-1", SessionKey: "session-1", ThreadID: threadID, TurnID: turnID}
+			},
+		},
+	})
+	state := &SessionState{
+		SessionKey:        "session-1",
+		SessionID:         "thread-1",
+		CurrentTurnNumber: 1,
+		Turns: map[int]*TurnState{
+			1: {
+				TurnNumber:        1,
+				TurnID:            "turn-1",
+				DeliveredAnyText:  true,
+				LastAssistantText: "post-steer answer",
+				LastTextChunks:    []appdelivery.SentReplyChunk{{MessageID: "msg-before-steer"}},
+			},
+		},
+	}
+
+	state.Mu.Lock()
+	retirePreSteerTurnOutputLocked(state)
+	chunksAfterRetire := state.Turns[1].LastTextChunks
+	state.Mu.Unlock()
+	if len(chunksAfterRetire) != 0 {
+		t.Fatalf("LastTextChunks after retire = %#v, want empty", chunksAfterRetire)
+	}
+
+	svc.handleTurnComplete(state, claudecli.TurnCompleteEvent{TurnNumber: 1, Success: true, Result: "post-steer answer"})
+	if len(gotReuse) != 0 {
+		t.Fatalf("SendFinalMessages reuseMessageIDs = %#v, want empty", gotReuse)
+	}
+}

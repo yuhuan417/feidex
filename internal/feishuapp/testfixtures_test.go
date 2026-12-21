@@ -306,6 +306,7 @@ type fakeFeishuClient struct {
 	sendCards                 []map[string]any
 	sendCardChatIDs           []string
 	patchedCards              []map[string]any
+	patchedMessageIDs         []string
 	replyCardInThread         []bool
 	replyTextWithIDs          []string
 	replyLocalAttachmentCalls []string
@@ -492,10 +493,11 @@ func (f *fakeFeishuClient) SendCard(_ context.Context, chatID string, card map[s
 	return f.sendCardID, f.sendCardErr
 }
 
-func (f *fakeFeishuClient) PatchCard(_ context.Context, _ string, card map[string]any) error {
+func (f *fakeFeishuClient) PatchCard(_ context.Context, messageID string, card map[string]any) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.patchedCards = append(f.patchedCards, cloneTestCard(card))
+	f.patchedMessageIDs = append(f.patchedMessageIDs, messageID)
 	return f.patchCardErr
 }
 
@@ -910,6 +912,7 @@ func newTestApp(t *testing.T) (*Frontend, *fakeFeishuClient, *fakeCodexClient) {
 		runtimeOwner: testOwnerWithCodex(fc),
 	})
 	a.runtimeOwner.TurnBindings = turnbinding.NewTracker(a.State().Submission)
+	a.runtimeOwner.EffectRunner = nil
 	prepareTestApp(a)
 	replaceCodexClient(a.bindings.CodexRecovery, fc)
 	configureBotGroupEvents(testFeishuPolicyInputs(a))
@@ -930,6 +933,7 @@ func testEffectRunnerInputs(a *Frontend) EffectRunnerInputs {
 	return EffectRunnerInputs{
 		Transport: a.transport, FrontendID: a.FrontendID(), State: a.State(), RuntimeOwner: a.runtimeOwner,
 		Submissions: a.bindings.Submissions, AnnouncementRefresh: a.runtimeOwner.Announcements,
+		TurnPresentation: a.bindings.TurnPresentation,
 	}
 }
 

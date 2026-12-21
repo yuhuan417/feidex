@@ -384,6 +384,7 @@ func (concurrencyLinks) RecordRootTurnBinding(string, string, string, string)   
 type concurrencyStream struct{}
 
 func (concurrencyStream) NoteTurnStarted(string, *domainsubmission.Submission) {}
+func (concurrencyStream) NoteTurnSteered(string)                               {}
 func (concurrencyStream) DeleteTurnStream(string)                              {}
 
 type concurrencyRuntime struct{ *turnbinding.Tracker }

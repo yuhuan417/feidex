@@ -780,6 +780,9 @@ func (s *Service) StartSteerTurn(ctx context.Context, sessionKey, threadID, turn
 	if prompt == "" {
 		return fmt.Errorf("empty Claude steer prompt")
 	}
+	state.Mu.Lock()
+	retirePreSteerTurnOutputLocked(state)
+	state.Mu.Unlock()
 	if err := state.Session.SendSteerInput(ctx, prompt); err != nil {
 		return err
 	}
@@ -791,6 +794,15 @@ func (s *Service) StartSteerTurn(ctx context.Context, sessionKey, threadID, turn
 	}
 	state.Mu.Unlock()
 	return nil
+}
+
+func retirePreSteerTurnOutputLocked(state *SessionState) {
+	if state == nil {
+		return
+	}
+	if turn := state.Turns[state.CurrentTurnNumber]; turn != nil {
+		turn.LastTextChunks = nil
+	}
 }
 
 // Interrupt interrupts the current turn for the named session.

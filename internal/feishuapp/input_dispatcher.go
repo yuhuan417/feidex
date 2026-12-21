@@ -6,6 +6,7 @@ import (
 	"feidex/internal/adapter/backend/codex"
 	retryview "feidex/internal/adapter/feishu/autoretry"
 	feishuoutbound "feidex/internal/adapter/feishu/outbound"
+	appturnstream "feidex/internal/adapter/feishu/turnstream"
 	appstate "feidex/internal/adapter/storage/json/scoped"
 	"feidex/internal/application"
 	"feidex/internal/application/backendevents"
@@ -150,6 +151,7 @@ type EffectRunnerInputs struct {
 	RuntimeOwner        *appruntime.FrontendOwner
 	Submissions         *appsubmission.SubmissionQueueService
 	AnnouncementRefresh *appruntime.CoalescedRefresh
+	TurnPresentation    *appturnstream.Service
 }
 
 func buildEffectRunner(inputs EffectRunnerInputs) appruntime.EffectRunner {
@@ -200,6 +202,9 @@ func buildEffectRunner(inputs EffectRunnerInputs) appruntime.EffectRunner {
 		gateway, err := view.requireCodexGateway()
 		if err != nil {
 			return err
+		}
+		if inputs.TurnPresentation != nil {
+			inputs.TurnPresentation.NoteTurnSteered(e.ExpectedTurnID)
 		}
 		return gateway.SteerTurn(ctx, e.ThreadID, e.ExpectedTurnID, &domainsubmission.Submission{InputText: strings.TrimSpace(e.Text)})
 	}

@@ -402,7 +402,7 @@ func prepareTestApp(a *Frontend) *Frontend {
 		RunAsync: func(fn func()) bool { return a.runtimeOwner.Lifecycle.Run(fn, a.asyncRunner) },
 	})
 	*a.bindings.PendingQueue = submission.NewPendingQueueService(PendingQueuePorts(a.Context, a.State(), a.bindings.SubmissionCleanup, a.Config(), a.ConfigMu(), a.Feishu()))
-	a.bindings.Continuation.Deps = ContinuationPorts(a.Config(), a.ConfigMu(), a.Context, a.State(), a.runtimeOwner, a.bindings.Submissions, a.FrontendID(), a.frontendConfigIndex, a.Feishu())
+	a.bindings.Continuation.Deps = ContinuationPorts(a.Config(), a.ConfigMu(), a.Context, a.State(), a.runtimeOwner, a.bindings.Submissions, a.FrontendID(), a.frontendConfigIndex, a.Feishu(), a.bindings.TurnPresentation)
 	a.bindings.Compaction.Deps = CompactionPorts(a.Context, a.State(), a.runtimeOwner, a.FrontendID(), a.feishu != nil)
 	a.bindings.GoalContinuation.Deps = goal.Dependencies{
 		Context: a.Context, Repository: a.State(), Tracker: a.bindings.Goals,
@@ -554,6 +554,7 @@ func prepareTestApp(a *Frontend) *Frontend {
 		ContinueClaude:            a.bindings.Continuation.ContinueClaudeSessionWithText,
 		ContinueDSH:               a.bindings.Continuation.ContinueDSHSessionWithText,
 		ContinueAGY:               a.bindings.Continuation.ContinueAGYSessionWithText,
+		TurnPresentation:          a.bindings.TurnPresentation,
 	})}
 	workspaceCommandDependencies := BuildWorkspaceCommandDependencies(WorkspaceCommandInputs{
 		Runtime: a.BackendRuntimeDeps(), Store: a.store, WorkspaceSelection: a.bindings.WorkspaceSelection,

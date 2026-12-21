@@ -121,6 +121,7 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 	effectRunner := feishuapp.NewEffectRunner(feishuapp.EffectRunnerInputs{
 		Transport: frontend.Feishu(), FrontendID: frontend.FrontendID(), State: frontend.State(),
 		RuntimeOwner: scope.RuntimeOwner, Submissions: bindings.Submissions, AnnouncementRefresh: scope.RuntimeOwner.Announcements,
+		TurnPresentation: bindings.TurnPresentation,
 	})
 	feishuClient := feishuapp.AttachEffectRuntime(scope.RuntimeOwner, frontend.Feishu(), frontend.FrontendID(), effectRunner)
 	bindings.RuntimeSettings = runtimeconfig.Service{Repository: configadapter.NewRuntimeRepository(configSource)}
@@ -408,7 +409,7 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 		RunAsync: func(fn func()) bool { return scope.RuntimeOwner.Lifecycle.Run(fn, asyncRunner) },
 	})
 	*bindings.PendingQueue = submission.NewPendingQueueService(feishuapp.PendingQueuePorts(frontend.Context, frontend.State(), bindings.SubmissionCleanup, frontend.Config(), frontend.ConfigMu(), feishuClient))
-	bindings.Continuation.Deps = feishuapp.ContinuationPorts(frontend.Config(), frontend.ConfigMu(), frontend.Context, frontend.State(), scope.RuntimeOwner, bindings.Submissions, frontend.FrontendID(), frontendConfigIndex, feishuClient)
+	bindings.Continuation.Deps = feishuapp.ContinuationPorts(frontend.Config(), frontend.ConfigMu(), frontend.Context, frontend.State(), scope.RuntimeOwner, bindings.Submissions, frontend.FrontendID(), frontendConfigIndex, feishuClient, bindings.TurnPresentation)
 	bindings.Compaction.Deps = feishuapp.CompactionPorts(frontend.Context, frontend.State(), scope.RuntimeOwner, frontend.FrontendID(), feishuClient != nil)
 	bindings.GoalContinuation.Deps = goal.Dependencies{
 		Context: scope.RuntimeOwner.Lifecycle.Context, Repository: frontend.State(), Tracker: bindings.Goals,
@@ -565,6 +566,7 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 		ContinueClaude:            bindings.Continuation.ContinueClaudeSessionWithText,
 		ContinueDSH:               bindings.Continuation.ContinueDSHSessionWithText,
 		ContinueAGY:               bindings.Continuation.ContinueAGYSessionWithText,
+		TurnPresentation:          bindings.TurnPresentation,
 	})}
 	// The workspace command services read the workspace card presentation and
 	// the conversation service at construction, so they are built once those

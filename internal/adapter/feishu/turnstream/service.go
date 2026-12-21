@@ -531,6 +531,31 @@ func (svc Service) DiscardWorkingCard(turnID string) {
 	stream.QuietWorking = nil
 }
 
+// NoteTurnSteered retires any in-flight working card and reusable message IDs
+// for turnID after the user steers the active turn. Subsequent progress, plan,
+// commentary, and final cards must be sent as fresh replies below the user's
+// steer message instead of patching cards delivered before it.
+func (svc Service) NoteTurnSteered(turnID string) {
+	tracker := svc.Tracker()
+	if tracker == nil {
+		return
+	}
+	turnID = strings.TrimSpace(turnID)
+	if turnID == "" {
+		return
+	}
+	tracker.Mu.Lock()
+	defer tracker.Mu.Unlock()
+	stream := tracker.Streams[turnID]
+	if stream == nil {
+		return
+	}
+	stream.QuietWorking = nil
+	stream.PlanMessageID = ""
+	stream.FinalMessageID = ""
+	stream.FinalCandidateMessageID = ""
+}
+
 // TakeReasoningOnlyWorkingMessageID claims a reasoning-only working card for
 // replacement by the first substantive card in the turn.
 func (svc Service) TakeReasoningOnlyWorkingMessageID(turnID string) string {

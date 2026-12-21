@@ -182,6 +182,7 @@ type QueueReplyContinuationProvider interface {
 // QueueTurnStreamProvider narrows turn stream.
 type QueueTurnStreamProvider interface {
 	NoteTurnStarted(sessionKey string, sub *domainsubmission.Submission)
+	NoteTurnSteered(turnID string)
 	DeleteTurnStream(turnID string)
 }
 

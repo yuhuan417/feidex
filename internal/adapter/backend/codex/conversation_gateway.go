@@ -23,6 +23,7 @@ type ConversationConfiguration interface {
 type ConversationGateway struct {
 	Client        func() (ConversationClient, error)
 	Configuration ConversationConfiguration
+	OnSteer       func(turnID string)
 }
 
 func (g ConversationGateway) client() (ConversationClient, error) {
@@ -136,6 +137,9 @@ func (g ConversationGateway) Steer(ctx context.Context, sess *conversation.Sessi
 	client, err := g.client()
 	if err != nil {
 		return err
+	}
+	if g.OnSteer != nil && sess != nil {
+		g.OnSteer(strings.TrimSpace(sess.ActiveTurnID))
 	}
 	return client.Call(ctx, "turn/steer", map[string]any{
 		"threadId": sess.ActiveThreadID, "expectedTurnId": sess.ActiveTurnID,

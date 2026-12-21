@@ -2,6 +2,7 @@ package feishuapp
 
 import (
 	"context"
+	appturnstream "feidex/internal/adapter/feishu/turnstream"
 	appstate "feidex/internal/adapter/storage/json/scoped"
 	"feidex/internal/application/continuation"
 	appsubmission "feidex/internal/application/submission"
@@ -18,6 +19,7 @@ func ContinuationPorts(
 	store *appstate.Store, owner *frontendruntime.FrontendOwner,
 	queue *appsubmission.SubmissionQueueService,
 	frontendID string, frontendConfigIndex int, client FeishuClient,
+	turnPresentation *appturnstream.Service,
 ) continuation.Dependencies {
 	view := frontendConfigView{cfg: cfg, mu: mu, frontendID: frontendID, frontendConfigIndex: frontendConfigIndex}
 	runtime := runtimeView{owner: owner}
@@ -43,6 +45,9 @@ func ContinuationPorts(
 		gateway, err := runtime.requireCodexGateway()
 		if err != nil {
 			return err
+		}
+		if turnPresentation != nil {
+			turnPresentation.NoteTurnSteered(turnID)
 		}
 		return gateway.SteerTurn(ctx, threadID, turnID, sub)
 	}
