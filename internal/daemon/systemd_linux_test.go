@@ -23,6 +23,8 @@ func TestBuildUnitUsesServeWithConfig(t *testing.T) {
 		"Description=feidex - Feishu Codex Bridge",
 		"ExecStart=/opt/feidex/bin/feidex serve --config /home/tester/config.toml",
 		"WorkingDirectory=/home/tester",
+		"Restart=always",
+		"RestartSec=10",
 		"Environment=PATH=/usr/local/bin:/usr/bin",
 		"Environment=HOME=/home/tester",
 		"WantedBy=default.target",

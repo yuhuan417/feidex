@@ -136,7 +136,7 @@ func (m *systemdManager) buildUnit(cfg Config) string {
 	sb.WriteString("Type=simple\n")
 	fmt.Fprintf(&sb, "ExecStart=%s serve --config %s\n", quoteSystemd(cfg.BinaryPath), quoteSystemd(cfg.ConfigPath))
 	fmt.Fprintf(&sb, "WorkingDirectory=%s\n", quoteSystemd(cfg.WorkDir))
-	sb.WriteString("Restart=on-failure\n")
+	sb.WriteString("Restart=always\n")
 	sb.WriteString("RestartSec=10\n")
 	if strings.TrimSpace(cfg.EnvPATH) != "" {
 		fmt.Fprintf(&sb, "Environment=%s\n", quoteSystemd("PATH="+cfg.EnvPATH))
