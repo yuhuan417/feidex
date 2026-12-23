@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"reflect"
 	"strings"
 	"sync"
@@ -130,7 +129,7 @@ func (c *resettableLarkTokenCache) clearTenantAccessTokens(appID string) int {
 // 独立 cache,全局会静默指向它,其余应用的 token 读写随之漂移。
 func newFeishuLarkClient(cfg config.FeishuConfig, httpClient larkcore.HttpClient) *lark.Client {
 	if httpClient == nil {
-		httpClient = http.DefaultClient
+		httpClient = feishuFallbackHTTPClient
 	}
 	return lark.NewClient(cfg.AppID, cfg.AppSecret,
 		lark.WithTokenCache(sharedFeishuTokenCache),

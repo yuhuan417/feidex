@@ -131,6 +131,28 @@ const unauthorizedBotMessage = "你没有权限使用这个机器人"
 
 const mergeForwardMaxDepth = 3
 
+// feishuHTTPTimeout bounds how long a Feishu HTTP request may wait for response
+// headers instead of hanging. The API client has no whole-exchange deadline so
+// long attachment transfers can finish; the websocket bootstrap request is
+// small and gets a total deadline as well.
+const feishuHTTPTimeout = 20 * time.Second
+
+func newFeishuHTTPTransport() *http.Transport {
+	var transport *http.Transport
+	if base, ok := http.DefaultTransport.(*http.Transport); ok {
+		transport = base.Clone()
+	} else {
+		transport = &http.Transport{Proxy: http.ProxyFromEnvironment}
+	}
+	transport.ResponseHeaderTimeout = feishuHTTPTimeout
+	return transport
+}
+
+var feishuFallbackHTTPClient = &http.Client{
+	Transport: newFeishuHTTPTransport(),
+	Timeout:   feishuHTTPTimeout,
+}
+
 func New(cfg config.FeishuConfig) *Adapter {
 	allowSet := map[string]struct{}{}
 	allowAll := len(cfg.AllowFrom) == 0
@@ -144,11 +166,19 @@ func New(cfg config.FeishuConfig) *Adapter {
 		}
 		allowSet[v] = struct{}{}
 	}
+	transport := newFeishuHTTPTransport()
+	// The Lark API client keeps long upload/download bodies unbounded but still
+	// fails when a connection cannot produce response headers promptly. The
+	// websocket client gets a whole-request deadline because its endpoint
+	// bootstrap must never wedge the reconnect loop.
+	larkHTTPClient := &http.Client{Transport: transport}
+	websocketHTTPClient := &http.Client{Transport: transport, Timeout: feishuHTTPTimeout}
+	larkClient := newFeishuLarkClient(cfg, larkHTTPClient)
 	return &Adapter{
 		cfg:           cfg,
-		client:        newFeishuLarkClient(cfg, http.DefaultClient),
-		clientFactory: func() *lark.Client { return newFeishuLarkClient(cfg, http.DefaultClient) },
-		httpClient:    http.DefaultClient,
+		client:        larkClient,
+		clientFactory: func() *lark.Client { return newFeishuLarkClient(cfg, larkHTTPClient) },
+		httpClient:    websocketHTTPClient,
 		allowSet:      allowSet,
 		allowAll:      allowAll,
 		seen:          map[string]time.Time{},
@@ -285,13 +315,13 @@ func (a *Adapter) Start(ctx context.Context) error {
 	return a.startErr
 }
 
-// httpClientOr returns the injected HTTP client, falling back to
-// http.DefaultClient for Adapters built as struct literals.
+// httpClientOr returns the injected HTTP client, falling back to a bounded
+// client for Adapters built as struct literals.
 func (a *Adapter) httpClientOr() larkcore.HttpClient {
 	if a != nil && a.httpClient != nil {
 		return a.httpClient
 	}
-	return http.DefaultClient
+	return feishuFallbackHTTPClient
 }
 
 func (a *Adapter) Stop() {
