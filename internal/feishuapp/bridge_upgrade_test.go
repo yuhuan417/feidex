@@ -111,11 +111,112 @@ func TestDSHAndAGYStatusCardsOfferUpgradeEntry(t *testing.T) {
 	if len(cards) != 2 {
 		t.Fatalf("replyCards = %d, want 2", len(cards))
 	}
-	for i, want := range []string{"dsh_upgrade.check", "agy_upgrade.check"} {
+	for i, want := range []string{"menu.dsh_upgrade", "menu.agy_upgrade"} {
 		raw := mustJSON(cards[i])
 		if !strings.Contains(raw, want) {
 			t.Fatalf("status card %d = %s, want action %q", i, raw, want)
 		}
+	}
+}
+
+func TestDSHAndAGYUpgradeCompletionAndSyncCancelHaveBackControl(t *testing.T) {
+	cases := []struct {
+		name           string
+		kind           backendUpgradeKind
+		cmd            string
+		updateCmd      string
+		wantBreadcrumb string
+		wantBackAction string
+	}{
+		{
+			name:           "dsh",
+			kind:           backendUpgradeDSH,
+			cmd:            "dsh",
+			updateCmd:      "npm install -g @deepseek-ai/dsh@latest",
+			wantBreadcrumb: "DSH 连接 / DSH 管理",
+			wantBackAction: "menu.dsh_status",
+		},
+		{
+			name:           "agy",
+			kind:           backendUpgradeAGY,
+			cmd:            "agy",
+			updateCmd:      "update",
+			wantBreadcrumb: "AGY 连接 / AGY 管理",
+			wantBackAction: "menu.agy_status",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			a, ff, _ := newTestApp(t)
+			mgr := &fakeCodexInstallManager{
+				probe: install.Probe{
+					Command:        tc.cmd,
+					CommandPath:    "/usr/local/bin/" + tc.cmd,
+					CurrentVersion: "0.3.0",
+					UpdateCommand:  tc.updateCmd,
+					Supported:      true,
+				},
+				latest:             "0.4.0",
+				postInstallVersion: "0.4.0",
+			}
+			origDSH, origAGY := newDSHInstallManager, newAGYInstallManager
+			newDSHInstallManager = func(config.DSHConfig) dshInstallManager { return mgr }
+			newAGYInstallManager = func(string) agyInstallManager { return mgr }
+			t.Cleanup(func() {
+				newDSHInstallManager = origDSH
+				newAGYInstallManager = origAGY
+			})
+
+			svc := a.bindings.BackendMaintenance[string(tc.kind)]
+			if !svc.State.BeginUpgrade(domainbackend.UpgradeSnapshot{CurrentVersion: "0.3.0", TargetVersion: "0.4.0"}) {
+				t.Fatalf("BeginUpgrade(%s) returned false", tc.name)
+			}
+			svc.Run(context.Background(), backendmaintenance.Operation{
+				MessageID:  "om_done_" + tc.name,
+				SessionKey: "p2p:chat-1",
+				Payload: domainbackend.UpgradePayload{
+					CurrentVersion: "0.3.0",
+					TargetVersion:  "0.4.0",
+					Command:        tc.cmd,
+					UpdateCommand:  tc.updateCmd,
+				},
+			})
+			patched := ff.patchedCardsSnapshot()
+			if len(patched) == 0 {
+				t.Fatalf("expected patched completion card for %s", tc.name)
+			}
+			finalCard := patched[len(patched)-1]
+			if body := cardMarkdownContent(t, finalCard); !strings.Contains(body, tc.wantBreadcrumb) {
+				t.Fatalf("%s completion card body = %q, want breadcrumb %q", tc.name, body, tc.wantBreadcrumb)
+			}
+			assertBackControlIsFinal(t, tc.name+" completion", buttonLabelsForTest(finalCard))
+			if got := cardBackActionForTest(finalCard); got != tc.wantBackAction {
+				t.Fatalf("%s completion back action = %q, want %q", tc.name, got, tc.wantBackAction)
+			}
+
+			confirm, err := svc.Prepare("p2p:chat-1", "user-1", backendmaintenance.View{
+				Probe:         mgr.probe,
+				LatestVersion: "0.5.0",
+			})
+			if err != nil || confirm.RequestID == "" {
+				t.Fatalf("Prepare(%s) = (%+v, %v), want request id", tc.name, confirm, err)
+			}
+			resp, err := a.bindings.BackendUpgrades.completeUpgradeAction(tc.kind, &feishu.CardAction{
+				UserID:      "user-1",
+				ActionValue: map[string]any{"request_id": confirm.RequestID, "session_key": "p2p:chat-1"},
+			}, tc.name+"_upgrade.cancel")
+			if err != nil || resp == nil || resp.Card == nil {
+				t.Fatalf("sync cancel(%s) = (%+v, %v), want status card", tc.name, resp, err)
+			}
+			cancelCard, _ := resp.Card.Data.(map[string]any)
+			if body := cardMarkdownContent(t, cancelCard); !strings.Contains(body, tc.wantBreadcrumb) {
+				t.Fatalf("%s sync cancel card body = %q, want breadcrumb %q", tc.name, body, tc.wantBreadcrumb)
+			}
+			assertBackControlIsFinal(t, tc.name+" sync cancel", buttonLabelsForTest(cancelCard))
+			if got := cardBackActionForTest(cancelCard); got != tc.wantBackAction {
+				t.Fatalf("%s sync cancel back action = %q, want %q", tc.name, got, tc.wantBackAction)
+			}
+		})
 	}
 }
 

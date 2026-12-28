@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"strings"
 
+	appmenuutil "feidex/internal/adapter/feishu/menuutil"
 	appreview "feidex/internal/adapter/feishu/review"
 	appstate "feidex/internal/adapter/storage/json/scoped"
 
@@ -216,7 +217,10 @@ func completeRootPendingFormCancelWithInputs(inputs PendingFormCancelActionInput
 		}
 		return &callback.CardActionTriggerResponse{
 			Toast: &callback.Toast{Type: "success", Content: "已取消"},
-			Card:  rawCard(inputs.SimpleStatusCard("Review 已取消", "grey", body, nil)),
+			Card: rawCard(appmenuutil.PageCard{
+				Node: "menu.review", BackAction: "menu.review", SessionKey: pending.SessionKey,
+				Title: "Review 已取消", Color: "grey", Body: body,
+			}.Render()),
 		}, nil
 	case "claude_exit_plan_mode":
 		body := claudePlanCancelledBody(pending)

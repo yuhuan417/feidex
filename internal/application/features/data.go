@@ -548,12 +548,14 @@ var registry = []Spec{
 		Commands: []CommandSpec{{ID: "dsh", Names: []string{"/dsh"}, HelpGroup: "system", HelpEntries: []HelpCommandSpec{{Command: "/dsh", Summary: "查看 DSH Web Bridge 的连接状态与版本信息。"}, {Command: "/dsh check", Summary: "探测 DSH Web Bridge 连通性。"}, {Command: "/dsh reconnect", Summary: "重新连接 DSH Web Bridge 并恢复当前会话订阅。"}, {Command: "/dsh upgrade check", Summary: "检查 DSH 升级状态与最新版本。"}, {Command: "/dsh upgrade", Summary: "通过 npm 或 npx 升级 DSH CLI，并重启 dsh web。"}, {Command: "/dsh restart", Summary: "在空闲态重启 dsh web 并重新连接 Bridge。"}}}},
 		Nodes: []MenuNode{
 			{Action: "menu.dsh_status", Label: "DSH 连接", Parent: "menu.group.backend"},
+			{Action: "menu.dsh_upgrade", Label: "DSH 管理", Parent: "menu.dsh_status"},
 		},
 		MenuItems: []MenuItemSpec{
 			{GroupAction: "menu.group.backend", Action: "menu.dsh_status", Label: "DSH 连接", Slash: "/dsh", Kind: MenuItemSubmenu},
 		},
 		ActionNames: []ActionName{
 			"menu.dsh_status",
+			"menu.dsh_upgrade",
 			"dsh.reconnect",
 			"dsh_upgrade.refresh",
 			"dsh_upgrade.check",
@@ -569,12 +571,14 @@ var registry = []Spec{
 		Commands: []CommandSpec{{ID: "agy", Names: []string{"/agy"}, HelpGroup: "system", HelpEntries: []HelpCommandSpec{{Command: "/agy", Summary: "查看 AGY ACP 服务连接状态、版本与账户层级。"}, {Command: "/agy check", Summary: "探测 AGY ACP 服务连通性。"}, {Command: "/agy reconnect", Summary: "重启并重新连接 AGY ACP 服务。"}, {Command: "/agy upgrade check", Summary: "检查 AGY 升级状态与最新版本。"}, {Command: "/agy upgrade", Summary: "通过 agy update 升级 AGY CLI，并重启 ACP 服务。"}, {Command: "/agy restart", Summary: "在空闲态重启 AGY ACP 服务。"}}}},
 		Nodes: []MenuNode{
 			{Action: "menu.agy_status", Label: "AGY 连接", Parent: "menu.group.backend"},
+			{Action: "menu.agy_upgrade", Label: "AGY 管理", Parent: "menu.agy_status"},
 		},
 		MenuItems: []MenuItemSpec{
 			{GroupAction: "menu.group.backend", Action: "menu.agy_status", Label: "AGY 连接", Slash: "/agy", Kind: MenuItemSubmenu},
 		},
 		ActionNames: []ActionName{
 			"menu.agy_status",
+			"menu.agy_upgrade",
 			"agy.reconnect",
 			"agy_upgrade.refresh",
 			"agy_upgrade.check",

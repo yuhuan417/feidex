@@ -461,8 +461,7 @@ func (s *ManagementService) CompleteWorkspaceNewSubmit(action *feishu.CardAction
 	if out.Existing {
 		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "info", Content: "工作区已存在且目录一致，可直接切换"}, Card: rawCard(s.RenderSwitchExistingCard(pending.SessionKey, out.WorkspaceID, out.TargetDir, NewExistingWorkspaceNotice()))}, nil
 	}
-	body := "已创建并切换到工作区 `" + out.WorkspaceID + "`\n\ncwd: `" + out.TargetDir + "`"
-	return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "success", Content: "已创建工作区"}, Card: rawCard(s.Deps.Renderer().SimpleStatusCard("工作区已创建", "green", body, nil))}, nil
+	return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "success", Content: "已创建工作区"}, Card: rawCard(s.RenderNewSuccessCard(pending.SessionKey, out.WorkspaceID, out.TargetDir))}, nil
 }
 
 // CompleteWorkspaceCloneSubmit handles clone submit action.
@@ -653,7 +652,7 @@ func (s *ManagementService) CompleteWorkspaceNewText(msg *feishu.InboundMessage,
 		card = s.RenderSwitchExistingCard(key, out.WorkspaceID, out.TargetDir, NewExistingWorkspaceNotice())
 		reply = "工作区已存在且目录一致，可直接切换到 " + out.WorkspaceID
 	} else {
-		card = s.Deps.Renderer().SimpleStatusCard("工作区已创建", "green", "已创建并切换到工作区 `"+out.WorkspaceID+"`\n\ncwd: `"+out.TargetDir+"`", nil)
+		card = s.RenderNewSuccessCard(key, out.WorkspaceID, out.TargetDir)
 	}
 	if pending.FeishuMsgID != "" {
 		_ = s.Deps.OutboundCapability().PatchCard(s.Deps.Context(), pending.FeishuMsgID, card)

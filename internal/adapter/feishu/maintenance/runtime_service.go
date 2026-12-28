@@ -15,8 +15,8 @@ import (
 	"time"
 
 	appattachments "feidex/internal/adapter/feishu/attachments"
-
 	appfeishuwrap "feidex/internal/adapter/feishu/feishuwrap"
+	appmenuutil "feidex/internal/adapter/feishu/menuutil"
 	"feidex/internal/config"
 	"feidex/internal/feishu"
 	"feidex/internal/state"
@@ -264,7 +264,10 @@ func (s RuntimeMaintenanceService) CheckOneUpgrade(source string, pending *state
 	var card map[string]any
 	if outcome.Success {
 		slog.Info("upgrade unit succeeded", "unit", unitName, "source", source)
-		card = feishu.SimpleStatusCard("升级成功", "green", "升级已完成，服务已重启。", nil)
+		card = appmenuutil.PageCard{
+			Node: "menu.upgrade", SessionKey: outcome.SessionKey, Title: "升级成功", Color: "green",
+			Body: "升级已完成，服务已重启。",
+		}.Render()
 	} else {
 		errMsg := outcome.Error
 		slog.Warn("upgrade unit failed", "unit", unitName, "error", errMsg, "source", source)
@@ -272,7 +275,10 @@ func (s RuntimeMaintenanceService) CheckOneUpgrade(source string, pending *state
 		if errMsg != "" {
 			body += "\n\n错误: " + errMsg
 		}
-		card = feishu.SimpleStatusCard("升级失败", "red", body, nil)
+		card = appmenuutil.PageCard{
+			Node: "menu.upgrade", SessionKey: outcome.SessionKey, Title: "升级失败", Color: "red",
+			Body: body,
+		}.Render()
 	}
 
 	if err := s.deps.Outbound.PatchCard(ctx, feishuMsgID, card); err != nil {

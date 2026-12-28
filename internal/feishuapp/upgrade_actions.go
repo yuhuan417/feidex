@@ -8,6 +8,7 @@ import (
 
 	appbackend "feidex/internal/adapter/feishu/backend"
 	"feidex/internal/adapter/feishu/upgraderender"
+	appfeatures "feidex/internal/application/features"
 	"feidex/internal/feishu"
 
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
@@ -39,7 +40,7 @@ type backendUpgradeHooks struct {
 
 type upgradeActionCommandCompleter func(
 	action *feishu.CardAction,
-	sessionKey, rawCommand, toastText string,
+	sessionKey, rawCommand, fallbackAction, toastText string,
 	preparingCard map[string]any,
 	failureCard func(sessionKey, errText string) map[string]any,
 	patchLog string,
@@ -188,7 +189,8 @@ func (s backendUpgradeService) completeRestartRun(kind backendUpgradeKind, actio
 func (s backendUpgradeService) completeUpgradeAsyncAction(h backendUpgradeHooks, action *feishu.CardAction, rawCommand, toastText, preparingText string, complete upgradeActionCommandCompleter) (*callback.CardActionTriggerResponse, error) {
 	render := s.presentation
 	sessionKey := actionSessionKey(action)
-	return complete(action, sessionKey, rawCommand, toastText,
+	fallbackAction := appfeatures.MenuBackAction(h.spec.MenuAction)
+	return complete(action, sessionKey, rawCommand, fallbackAction, toastText,
 		render.renderUpgradePreparingCard(h.spec, preparingText),
 		func(key, errText string) map[string]any {
 			return render.renderUpgradeFailedCard(h.spec, key, errText)
@@ -208,6 +210,21 @@ func (s backendUpgradeService) completeUpgradeAction(kind backendUpgradeKind, ac
 			return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "warning", Content: err.Error()}}, nil
 		}
 		sessionKey := request.SessionKey
+		if strings.TrimSpace(action.MessageID) == "" {
+			ctx, cancel := context.WithTimeout(s.lifecycle.Context(), 20*time.Second)
+			defer cancel()
+			view, err := h.loadView(ctx, false)
+			if err != nil {
+				return &callback.CardActionTriggerResponse{
+					Toast: &callback.Toast{Type: "warning", Content: "已取消升级"},
+					Card:  rawCard(render.renderUpgradeFailedCard(h.spec, sessionKey, err.Error())),
+				}, nil
+			}
+			return &callback.CardActionTriggerResponse{
+				Toast: &callback.Toast{Type: "success", Content: "已取消升级"},
+				Card:  rawCard(render.renderUpgradeStatusCard(h.spec, sessionKey, view, false)),
+			}, nil
+		}
 		s.lifecycle.Run(func() {
 			ctx, cancel := context.WithTimeout(s.lifecycle.Context(), 20*time.Second)
 			defer cancel()

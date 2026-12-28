@@ -28,6 +28,7 @@ type CommandFeatureInputs struct {
 	MenuGroupBackend, MenuCurrentBot, MenuCurrentWorkspace               MenuNodeRenderer
 	MenuThread, MenuWorkspace, MenuReview, MenuSkills                    MenuNodeRenderer
 	MenuDebugLogs, MenuCodexUpgrade, MenuClaudeUpgrade, MenuDSH, MenuAGY MenuNodeRenderer
+	MenuDSHUpgrade, MenuAGYUpgrade                                       MenuNodeRenderer
 }
 
 func BuildFeatureRegistryInputs(inputs CommandFeatureInputs) FeatureRegistryInputs {
@@ -52,8 +53,8 @@ func BuildFeatureRegistryInputs(inputs CommandFeatureInputs) FeatureRegistryInpu
 			"menu.workspace": inputs.MenuWorkspace, "menu.review": inputs.MenuReview,
 			"menu.skills": inputs.MenuSkills, "menu.debug.logs": inputs.MenuDebugLogs,
 			"menu.codex_upgrade": inputs.MenuCodexUpgrade, "menu.claude_upgrade": inputs.MenuClaudeUpgrade,
-			"menu.dsh_status": inputs.MenuDSH,
-			"menu.agy_status": inputs.MenuAGY,
+			"menu.dsh_status": inputs.MenuDSH, "menu.dsh_upgrade": inputs.MenuDSHUpgrade,
+			"menu.agy_status": inputs.MenuAGY, "menu.agy_upgrade": inputs.MenuAGYUpgrade,
 		},
 	}
 }

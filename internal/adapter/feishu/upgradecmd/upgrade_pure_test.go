@@ -158,13 +158,13 @@ func TestUpgradePageCardDerivesBackControl(t *testing.T) {
 	}
 }
 
-// TestUpgradePreparingCardIsAStatusDisplay pins the other half of the contract:
-// the in-flight and canceled states are status displays, not menu pages, so
-// they claim no breadcrumb and carry no controls.
+// TestUpgradePreparingCardIsAStatusDisplay pins the transient contract: the
+// short in-flight check card preserves the declared breadcrumb and omits back
+// controls until the async check patches the final page in place.
 func TestUpgradePreparingCardIsAStatusDisplay(t *testing.T) {
 	card := (UpgradeService{}).RenderUpgradePreparingCard()
-	if body := upgradeCardMarkdownBody(card); strings.Contains(body, "当前位置：") {
-		t.Fatalf("preparing card body = %q, want no breadcrumb", body)
+	if body := upgradeCardMarkdownBody(card); !strings.Contains(body, "当前位置：") {
+		t.Fatalf("preparing card body = %q, want declared breadcrumb", body)
 	}
 	if labels := upgradeCardButtonLabels(card); len(labels) != 0 {
 		t.Fatalf("preparing card buttons = %q, want none", labels)

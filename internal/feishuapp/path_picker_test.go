@@ -885,7 +885,7 @@ func TestWorkspaceCloneSubmitCanCreateWorktree(t *testing.T) {
 	wantWorktreeTarget := filepath.Join(parentDir, "repo-feidex-bot")
 	waitForTestCondition(t, "workspace clone worktree success patch", func() bool {
 		pending := a.store.PendingByID("workspace-clone-worktree")
-		return pending != nil && pending.Status == "resolved"
+		return pending != nil && pending.Status == "resolved" && len(ff.patchedCardsSnapshot()) > 0
 	})
 	if gotCloneTarget != wantCloneTarget {
 		t.Fatalf("workspaceGitClone targetDir = %q, want %q", gotCloneTarget, wantCloneTarget)
@@ -1239,6 +1239,7 @@ func TestWorkspaceCloneSubmitPatchesProgressAndSupportsCancel(t *testing.T) {
 		t.Fatalf("progress body = %q, want streamed git progress", progressBody)
 	}
 
+	beforeCancelPatches := len(ff.patchedCardsSnapshot())
 	cancelResp, err := a.bindings.WorkspaceManagement.CompleteWorkspaceCloneCancel(&feishu.CardAction{
 		UserID:      "user-1",
 		ChatID:      "chat-1",
@@ -1255,7 +1256,7 @@ func TestWorkspaceCloneSubmitPatchesProgressAndSupportsCancel(t *testing.T) {
 
 	waitForTestCondition(t, "workspace clone cancel patch", func() bool {
 		pending := a.store.PendingByID("workspace-clone-cancel")
-		return pending != nil && pending.Status == "resolved" && len(ff.patchedCardsSnapshot()) > 1
+		return pending != nil && pending.Status == "resolved" && len(ff.patchedCardsSnapshot()) > beforeCancelPatches
 	})
 	if pending := a.store.PendingByID("workspace-clone-cancel"); pending == nil || pending.Status != "resolved" {
 		t.Fatalf("pending after cancel = %+v, want resolved", pending)

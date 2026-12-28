@@ -32,8 +32,13 @@
 - adapter/feishu/workspace：新建表单卡、clone 表单卡、worktree 表单卡、工作区管理卡（p2p）、删除列表卡、删除确认卡
 - adapter/feishu/threadview：Codex/Claude 会话卡（并删除了包内重复的 menuBreadcrumbLabelsForBackend/menuNodeLabelForBackend/menuCardBodyForBackend 本地副本）
 - adapter/feishu/backend（permission driver）：thread.sandbox.menu、thread.policy.menu、thread.multiagent.menu、thread.permission_mode.menu 四张线程设置页
-- adapter/feishu/upgraderender：Codex/Claude 管理页的状态卡、升级确认卡、失败卡（`Node` 由 `Spec.MenuAction` 提供）
-- adapter/feishu/upgradecmd：升级服务的检查失败卡、检查结果卡、升级确认卡
+- adapter/feishu/upgraderender：Codex/Claude/DSH/AGY 管理页的状态卡、升级确认卡、失败卡、升级/重启运行与终态卡（`Node` 由 `Spec.MenuAction` 提供；`menu.dsh_upgrade` 挂在 `menu.dsh_status` 下、`menu.agy_upgrade` 挂在 `menu.agy_status` 下）；preparing 过渡卡保留面包屑、不放返回键
+- adapter/feishu/upgradecmd 与 adapter/feishu/maintenance：升级服务的检查失败卡、检查结果卡、升级确认卡、升级中卡、升级成功/失败结果卡（preparing 检查过渡卡保留面包屑、不放返回键）
+- adapter/feishu/workspace：新建成功卡、clone/worktree 成功/手动提示/取消卡、工作区已存在切换卡、选择工作区卡（`/workspace choose`）；clone/worktree 进行中卡保留面包屑、不放返回键
+- adapter/feishu/goalcmd：Goal saved 结果卡（与 Goal cleared 对齐走 `renderGoalPageCard`）
+- adapter/feishu/reviewcmd 与 feishuapp/serverrequest_bindings.go：Review 表单提交后的 `Review 已启动` 卡与取消后的 `Review 已取消` 卡（回 `menu.review`）
+- adapter/feishu/debugviewcmd：文件下载就绪/失败结果卡（回 `menu.tools`）；下载准备过渡卡保留面包屑、不放返回键
+- feishuapp/path_picker_actions.go：`download_file` / `upgrade_local_binary` 路径选择取消卡（分别回 `menu.tools` / `menu.upgrade`）
 - adapter/feishu/servicetier：响应速度卡（menu.fast）
 - adapter/feishu/autoretry：自动重试配置卡（menu.auto_retry）
 - adapter/feishu/backend/selection：后端选择卡（menu.backend.switch）
@@ -59,8 +64,8 @@
 - 分组菜单卡：返回键来自声明中的 `MenuItemBack` 项，比构造注入更数据驱动
 - compaction 三张状态卡、review 目标选择/失败卡、debug 权限不足等错误卡：锚定操作卡或错误对话框，返回目标带请求上下文或锚定在父分组，不是独立节点页面；结构仍由图守卫校验（这些卡仍然手写面包屑，见"遗留"）
 - `thread_feature_actions.go` 的中断占位/确认卡：瞬态卡
-- workspace 的 clone/worktree 成功、切换、手动提示、取消结果卡：操作结果卡，本就不认领面包屑，只带一个指回 `menu.workspace` 的返回键
-- 升级/重启的 preparing、取消、运行中、结果卡（upgraderender、upgradecmd、maintenance）：状态展示而非菜单页——它们由请求驱动、被就地 patch，因此不认领面包屑，也不注入返回键；运行卡的刷新/检查/升级等自身控件保留。契约由 `upgraderender/cards_test.go` 与 `upgradecmd/upgrade_pure_test.go` 钉住
+- 升级/重启的 preparing 过渡卡、daemon 检查中过渡卡、下载准备过渡卡、后端切换互斥卡、可取消的 clone/worktree 进行中卡：属于短瞬态过渡或互斥状态，通过 `PageCard` 传空 `SessionKey` 保留面包屑、不注入返回键，避免用户提前返回后被后台异步 patch 覆盖父菜单。所有停留在菜单槽位的运行态/终态操作与结果卡（含升级/重启运行及终态卡、新建/选择工作区结果卡、Goal 保存卡、Review 启动/取消卡、下载结果卡、路径选择取消卡）均已迁回 `PageCard` / `MarkdownPageCard`，带面包屑与末位 `返回上一级`；契约由 `upgraderender/cards_test.go`、`upgradecmd/upgrade_pure_test.go` 与 `menu_back_button_contract_test.go` 的 `TestMenuWorkflowResultCardsCarryFinalBackControl` 钉住
+- 非菜单的对话流/运行时通知卡（turn 输出、审批、补充输入、Plan 确认、自动重试通知、权限错误、Goal continuation）：不认领面包屑，无返回键
 
 ## 遗留与后续
 

@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	appbackend "feidex/internal/adapter/feishu/backend"
+	"feidex/internal/adapter/feishu/menuutil"
 	interactionapp "feidex/internal/application/interaction"
 	appworkspace "feidex/internal/application/workspace"
 	"feidex/internal/config"
@@ -369,6 +370,7 @@ type ConfigRenderDeps struct {
 
 type ManagementRenderDeps struct {
 	RenderNewCard                 func(sessionKey, requestID string, payload NewPayload) map[string]any
+	RenderNewSuccessCard          func(sessionKey, workspaceID, targetDir string) map[string]any
 	RenderCloneCard               func(sessionKey, requestID string, payload ClonePayload) map[string]any
 	RenderClonePreparingCard      func(requestID string, payload ClonePayload, parentDir string, snapshot CloneProgressSnapshot) map[string]any
 	RenderCloneSuccessCard        func(sessionKey, workspaceID, targetDir string) map[string]any
@@ -832,6 +834,16 @@ func (s ManagementService) RenderNewCard(sessionKey, requestID string, payload N
 		return nil
 	}
 	return s.deps.Render.RenderNewCard(sessionKey, requestID, payload)
+}
+func (s ManagementService) RenderNewSuccessCard(sessionKey, workspaceID, targetDir string) map[string]any {
+	if s.deps.Render.RenderNewSuccessCard != nil {
+		return s.deps.Render.RenderNewSuccessCard(sessionKey, workspaceID, targetDir)
+	}
+	body := "已创建并切换到工作区 `" + workspaceID + "`\n\ncwd: `" + targetDir + "`"
+	return menuutil.PageCard{
+		Node: "workspace.new", SessionKey: sessionKey, Title: "工作区已创建", Color: "green",
+		Body: body,
+	}.Render()
 }
 func (s ManagementService) RenderCloneCard(sessionKey, requestID string, payload ClonePayload) map[string]any {
 	if s.deps.Render.RenderCloneCard == nil {

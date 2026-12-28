@@ -35,7 +35,7 @@ func TestMenuWrapperCardsAndActionUserID(t *testing.T) {
 func TestRenderDownloadFailedCard(t *testing.T) {
 	a, _, _ := newTestApp(t)
 
-	card := appdebugviewcmd.RenderDownloadFailedCard(a.bindings.DebugView, "/workspace/repo/docs/report.txt", "/workspace/repo", " permission denied ")
+	card := appdebugviewcmd.RenderDownloadFailedCard(a.bindings.DebugView, "sess-1", "/workspace/repo/docs/report.txt", "/workspace/repo", " permission denied ")
 	body := cardMarkdownContent(t, card)
 	for _, want := range []string{
 		"生成下载链接失败。",
@@ -46,6 +46,10 @@ func TestRenderDownloadFailedCard(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Fatalf("renderDownloadFailedCard() missing %q: %q", want, body)
 		}
+	}
+	assertBackControlIsFinal(t, "download failed", buttonLabelsForTest(card))
+	if got := cardBackActionForTest(card); got != "menu.tools" {
+		t.Fatalf("download failed back action = %q, want menu.tools", got)
 	}
 }
 

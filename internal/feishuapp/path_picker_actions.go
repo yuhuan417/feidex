@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	appdebugviewcmd "feidex/internal/adapter/feishu/debugviewcmd"
+	appmenuutil "feidex/internal/adapter/feishu/menuutil"
 	pickercards "feidex/internal/adapter/feishu/pathpicker"
 	appupgradecmd "feidex/internal/adapter/feishu/upgradecmd"
 	"feidex/internal/adapter/feishu/workspace"
@@ -130,9 +131,29 @@ func completePathPickerActionWithService(service pathPickerActionService, action
 		if err := service.forms.SaveDraft(requestID, nil, state.PendingRequestStatusResolved.String(), 0, ""); err != nil {
 			return nil, err
 		}
+		cancelNode, cancelBack := "", ""
+		switch pending.Kind {
+		case appdebugviewcmd.DownloadFilePendingKind:
+			cancelNode, cancelBack = "menu.tools", "menu.tools"
+		case appupgradecmd.UpgradeLocalBinaryPendingKind:
+			cancelNode, cancelBack = "menu.upgrade", "menu.upgrade"
+		default:
+			if strings.TrimSpace(pending.SessionKey) != "" {
+				cancelNode, cancelBack = "menu.root", "menu.root"
+			}
+		}
+		var card map[string]any
+		if cancelNode != "" && strings.TrimSpace(pending.SessionKey) != "" {
+			card = appmenuutil.PageCard{
+				Node: cancelNode, BackAction: cancelBack, SessionKey: pending.SessionKey,
+				Title: "路径选择已取消", Color: "grey", Body: "本次路径选择已取消。",
+			}.Render()
+		} else {
+			card = service.simpleStatusCard("路径选择已取消", "grey", "本次路径选择已取消。", nil)
+		}
 		return &callback.CardActionTriggerResponse{
 			Toast: &callback.Toast{Type: "success", Content: "已取消路径选择"},
-			Card:  rawCard(service.simpleStatusCard("路径选择已取消", "grey", "本次路径选择已取消。", nil)),
+			Card:  rawCard(card),
 		}, nil
 	case "path_picker.up":
 		payload.CurrentPath = pickerapp.ParentPath(payload)

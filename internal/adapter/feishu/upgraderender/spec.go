@@ -52,7 +52,7 @@ var DSHSpec = Spec{
 	InstallSource:  "DSH CLI (@deepseek-ai/dsh)",
 	DefaultCommand: "dsh",
 	SmokeTestLabel: "restart dsh web + bridge ping",
-	MenuAction:     "menu.dsh_status",
+	MenuAction:     "menu.dsh_upgrade",
 	ActionPrefix:   "dsh_upgrade",
 	RestartAction:  "dsh_restart.run",
 	ConfirmNotice:  "影响范围: 重启 dsh web 会短暂中断共享同一 Bridge socket 的其它机器人或浏览器 Web UI 任务",
@@ -64,7 +64,7 @@ var AGYSpec = Spec{
 	InstallSource:  "Antigravity CLI (agy)",
 	DefaultCommand: "agy",
 	SmokeTestLabel: "ACP start + initialize",
-	MenuAction:     "menu.agy_status",
+	MenuAction:     "menu.agy_upgrade",
 	ActionPrefix:   "agy_upgrade",
 	RestartAction:  "agy_restart.run",
 }

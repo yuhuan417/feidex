@@ -122,9 +122,9 @@ func (s AGYStatusService) RenderCard(sessionKey, notice string) map[string]any {
 			Value: map[string]any{"action": "menu.agy_status", "session_key": sessionKey},
 		},
 		{
-			Text:  commandLabel("管理升级", "/agy upgrade"),
+			Text:  submenuCommandLabel("管理升级", "/agy upgrade"),
 			Type:  "default",
-			Value: map[string]any{"action": "agy_upgrade.check", "session_key": sessionKey},
+			Value: map[string]any{"action": "menu.agy_upgrade", "session_key": sessionKey},
 		},
 	}
 	return appmenuutil.PageCard{

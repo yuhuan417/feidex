@@ -220,6 +220,15 @@ func (s *RenderService) RenderWorkspaceCloneCard(view appselection.View, session
 	}.Render()
 }
 
+// RenderWorkspaceNewSuccessCard renders the new workspace success card.
+func (s *RenderService) RenderWorkspaceNewSuccessCard(sessionKey, workspaceID, targetDir string) map[string]any {
+	body := "已创建并切换到工作区 `" + workspaceID + "`\n\ncwd: `" + targetDir + "`"
+	return menuutil.PageCard{
+		Node: "workspace.new", SessionKey: sessionKey, Title: "工作区已创建", Color: "green",
+		Body: body,
+	}.Render()
+}
+
 // RenderWorkspaceClonePreparingCard renders the clone in-progress card.
 func (s *RenderService) RenderWorkspaceClonePreparingCard(requestID string, payload ClonePayload, parentDir string, snapshot CloneProgressSnapshot) map[string]any {
 	repoURL := strings.TrimSpace(payload.RepoURL)
@@ -269,20 +278,21 @@ func (s *RenderService) RenderWorkspaceClonePreparingCard(requestID string, payl
 			},
 		}
 	}
-	return feishu.SimpleStatusCard("从仓库创建工作区", "blue", strings.Join(lines, "\n"), buttons)
+	// Empty SessionKey preserves the breadcrumb while omitting the back control
+	// for an in-flight cancellable operation.
+	return menuutil.PageCard{
+		Node: "workspace.clone", Title: "从仓库创建工作区", Color: "blue",
+		Body: strings.Join(lines, "\n"), Buttons: buttons,
+	}.Render()
 }
 
 // RenderWorkspaceCloneSuccessCard renders the clone success card.
 func (s *RenderService) RenderWorkspaceCloneSuccessCard(sessionKey, workspaceID, targetDir string) map[string]any {
-	buttons := []feishu.Button{
-		{
-			Text:  feishu.MenuBackButtonText,
-			Type:  "default",
-			Value: cardactions.MenuActionValue{Action: "menu.workspace", SessionKey: sessionKey}.Map(),
-		},
-	}
 	body := "已从仓库创建并切换到工作区 `" + workspaceID + "`\n\ncwd: `" + targetDir + "`"
-	return feishu.SimpleStatusCard("工作区已创建", "green", body, buttons)
+	return menuutil.PageCard{
+		Node: "workspace.clone", SessionKey: sessionKey, Title: "工作区已创建", Color: "green",
+		Body: body,
+	}.Render()
 }
 
 // RenderWorkspaceSwitchExistingCard renders the "workspace already exists" card.
@@ -305,13 +315,12 @@ func (s *RenderService) RenderWorkspaceSwitchExistingCard(sessionKey, workspaceI
 				WorkspaceID: strings.TrimSpace(workspaceID),
 			}.Map(),
 		},
-		{
-			Text:  feishu.MenuBackButtonText,
-			Type:  "default",
-			Value: cardactions.MenuActionValue{Action: "menu.workspace", SessionKey: sessionKey}.Map(),
-		},
 	}
-	return feishu.SimpleStatusCard("工作区已存在", "blue", body, buttons)
+	return menuutil.PageCard{
+		Node: "menu.workspace", BackAction: "menu.workspace", SessionKey: sessionKey,
+		Title: "工作区已存在", Color: "blue",
+		Body: body, Buttons: buttons,
+	}.Render()
 }
 
 // RenderWorkspaceCloneSwitchExistingCard renders the clone "target already exists" card.
@@ -333,14 +342,10 @@ func (s *RenderService) RenderWorkspaceCloneManualHintCard(sessionKey, workspace
 	if errText = strings.TrimSpace(errText); errText != "" {
 		lines = append(lines, "", "错误: "+errText)
 	}
-	buttons := []feishu.Button{
-		{
-			Text:  feishu.MenuBackButtonText,
-			Type:  "default",
-			Value: cardactions.MenuActionValue{Action: "menu.workspace", SessionKey: sessionKey}.Map(),
-		},
-	}
-	return feishu.SimpleStatusCard("仓库已拉取", "orange", strings.Join(lines, "\n"), buttons)
+	return menuutil.PageCard{
+		Node: "workspace.clone", SessionKey: sessionKey, Title: "仓库已拉取", Color: "orange",
+		Body: strings.Join(lines, "\n"),
+	}.Render()
 }
 
 // RenderWorkspaceCloneCanceledCard renders the clone canceled card.
@@ -364,17 +369,10 @@ func (s *RenderService) RenderWorkspaceCloneCanceledCard(sessionKey string, payl
 	if len(snapshot.Lines) > 0 {
 		lines = append(lines, "", "取消前最后进度:", markdownCodeBlock(strings.Join(snapshot.Lines, "\n")))
 	}
-	buttons := []feishu.Button{
-		{
-			Text: feishu.MenuBackButtonText,
-			Type: "default",
-			Value: map[string]any{
-				"action":      "menu.workspace",
-				"session_key": sessionKey,
-			},
-		},
-	}
-	return feishu.SimpleStatusCard("仓库克隆已取消", "grey", strings.Join(lines, "\n"), buttons)
+	return menuutil.PageCard{
+		Node: "workspace.clone", SessionKey: sessionKey, Title: "仓库克隆已取消", Color: "grey",
+		Body: strings.Join(lines, "\n"),
+	}.Render()
 }
 
 // RenderWorkspaceWorktreeCard renders the git worktree workspace card.
@@ -533,18 +531,21 @@ func (s *RenderService) RenderWorkspaceWorktreePreparingCard(requestID string, p
 			Value: cardactions.RequestActionValue{Action: "workspace.worktree.cancel", RequestID: requestID}.Map(),
 		}}
 	}
-	return feishu.SimpleStatusCard("从 Worktree 创建工作区", "blue", strings.Join(lines, "\n"), buttons)
+	// Empty SessionKey preserves the breadcrumb while omitting the back control
+	// for an in-flight cancellable operation.
+	return menuutil.PageCard{
+		Node: "workspace.worktree", Title: "从 Worktree 创建工作区", Color: "blue",
+		Body: strings.Join(lines, "\n"), Buttons: buttons,
+	}.Render()
 }
 
 // RenderWorkspaceWorktreeSuccessCard renders the worktree success card.
 func (s *RenderService) RenderWorkspaceWorktreeSuccessCard(sessionKey, workspaceID, targetDir string) map[string]any {
-	buttons := []feishu.Button{{
-		Text:  feishu.MenuBackButtonText,
-		Type:  "default",
-		Value: cardactions.MenuActionValue{Action: "menu.workspace", SessionKey: sessionKey}.Map(),
-	}}
 	body := "已从 Worktree 创建工作区 `" + workspaceID + "`\n\ncwd: `" + targetDir + "`"
-	return feishu.SimpleStatusCard("工作区已创建", "green", body, buttons)
+	return menuutil.PageCard{
+		Node: "workspace.worktree", SessionKey: sessionKey, Title: "工作区已创建", Color: "green",
+		Body: body,
+	}.Render()
 }
 
 // RenderWorkspaceWorktreeManualHintCard renders the worktree manual takeover hint card.
@@ -561,12 +562,10 @@ func (s *RenderService) RenderWorkspaceWorktreeManualHintCard(sessionKey, worksp
 	if errText = strings.TrimSpace(errText); errText != "" {
 		lines = append(lines, "", "错误: "+errText)
 	}
-	buttons := []feishu.Button{{
-		Text:  feishu.MenuBackButtonText,
-		Type:  "default",
-		Value: cardactions.MenuActionValue{Action: "menu.workspace", SessionKey: sessionKey}.Map(),
-	}}
-	return feishu.SimpleStatusCard("Worktree 已创建", "orange", strings.Join(lines, "\n"), buttons)
+	return menuutil.PageCard{
+		Node: "workspace.worktree", SessionKey: sessionKey, Title: "Worktree 已创建", Color: "orange",
+		Body: strings.Join(lines, "\n"),
+	}.Render()
 }
 
 // RenderWorkspaceWorktreeCanceledCard renders the worktree canceled card.
@@ -588,12 +587,10 @@ func (s *RenderService) RenderWorkspaceWorktreeCanceledCard(sessionKey string, p
 	if len(snapshot.Lines) > 0 {
 		lines = append(lines, "", "取消前最后进度:", markdownCodeBlock(strings.Join(snapshot.Lines, "\n")))
 	}
-	buttons := []feishu.Button{{
-		Text:  feishu.MenuBackButtonText,
-		Type:  "default",
-		Value: cardactions.MenuActionValue{Action: "menu.workspace", SessionKey: sessionKey}.Map(),
-	}}
-	return feishu.SimpleStatusCard("Worktree 创建已取消", "grey", strings.Join(lines, "\n"), buttons)
+	return menuutil.PageCard{
+		Node: "workspace.worktree", SessionKey: sessionKey, Title: "Worktree 创建已取消", Color: "grey",
+		Body: strings.Join(lines, "\n"),
+	}.Render()
 }
 
 // RenderWorkspaceMenuCard renders the workspace management menu card.
@@ -690,7 +687,6 @@ func (s *RenderService) RenderWorkspaceChooseCard(view appselection.View, sessio
 	currentID := view.CurrentID
 	sorted := view.Workspaces
 
-	card := appcards.NewMarkdownBodyCard("选择工作区", "blue")
 	buttons := make([]feishu.Button, 0, len(sorted))
 	for _, ws := range sorted {
 		label := workspaceDisplayLabel(ws)
@@ -711,10 +707,11 @@ func (s *RenderService) RenderWorkspaceChooseCard(view appselection.View, sessio
 			},
 		})
 	}
-	for _, row := range appcards.BuildMarkdownBodyCardActionElements(buttons) {
-		appcards.AppendMarkdownBodyCardElement(card, row)
-	}
-	return card
+	return menuutil.MarkdownPageCard{
+		Node: "menu.workspace", BackAction: "menu.workspace", SessionKey: sessionKey,
+		Title: "选择工作区", Color: "blue",
+		Elements: appcards.BuildMarkdownBodyCardActionElements(buttons),
+	}.Render()
 }
 
 // RenderWorkspaceDeleteMenuCard renders the workspace delete menu card.

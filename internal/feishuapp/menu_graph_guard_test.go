@@ -20,6 +20,7 @@ import (
 	catalog "feidex/internal/domain/modelconfig"
 	"feidex/internal/domain/skill"
 	"feidex/internal/feishu"
+	"feidex/internal/install"
 	"feidex/internal/release"
 	"feidex/internal/state"
 )
@@ -257,9 +258,16 @@ func menuGraphCallStub(method string, out any) error {
 func newMenuGraphWalkApp(t *testing.T, chatType, backend string) (*Frontend, *fakeFeishuClient, *feishu.InboundMessage) {
 	t.Helper()
 	origManager, origRelease, origVersion, origGOARCH := newDaemonManager, newReleaseClient, currentVersion, currentGOARCH
+	origCodexMgr, origClaudeMgr, origDSHMgr, origAGYMgr := newCodexInstallManager, newClaudeInstallManager, newDSHInstallManager, newAGYInstallManager
 	t.Cleanup(func() {
 		newDaemonManager, newReleaseClient, currentVersion, currentGOARCH = origManager, origRelease, origVersion, origGOARCH
+		newCodexInstallManager, newClaudeInstallManager, newDSHInstallManager, newAGYInstallManager = origCodexMgr, origClaudeMgr, origDSHMgr, origAGYMgr
 	})
+	stubInstall := &fakeCodexInstallManager{probe: install.Probe{Supported: false, Reason: "menu graph walk stub"}}
+	newCodexInstallManager = func(string) codexInstallManager { return stubInstall }
+	newClaudeInstallManager = func(string) claudeInstallManager { return stubInstall }
+	newDSHInstallManager = func(config.DSHConfig) dshInstallManager { return stubInstall }
+	newAGYInstallManager = func(string) agyInstallManager { return stubInstall }
 	newDaemonManager = func(string) (daemon.Manager, error) {
 		// The PID must match the test process so the upgrade path treats the
 		// walk as an in-daemon run instead of rejecting remote upgrades.
@@ -370,7 +378,7 @@ func TestMenuGraphGuard(t *testing.T) {
 			replied := 0
 			selectBudget := 500
 			simulatedSelects := map[string]bool{}
-			upgradeDeferral := map[string]bool{"menu.upgrade": true, "menu.codex_upgrade": true, "menu.claude_upgrade": true}
+			upgradeDeferral := map[string]bool{"menu.upgrade": true, "menu.codex_upgrade": true, "menu.claude_upgrade": true, "menu.dsh_upgrade": true, "menu.agy_upgrade": true}
 
 			var inspect func(origin string, card map[string]any)
 			inspect = func(origin string, card map[string]any) {

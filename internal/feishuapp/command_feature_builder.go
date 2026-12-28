@@ -228,9 +228,11 @@ func BuildCommandFeatureInputs(inputs CommandFeatureDependencies) CommandFeature
 		MenuDSH: func(sessionKey string) (map[string]any, bool) {
 			return inputs.DSHStatus.RenderCard(sessionKey, ""), true
 		},
+		MenuDSHUpgrade: upgradeMenuRenderer(inputs.BackendUpgrades.loadDSHUpgradeView, inputs.UpgradePresentation, upgraderender.DSHSpec),
 		MenuAGY: func(sessionKey string) (map[string]any, bool) {
 			return inputs.AGYStatus.RenderCard(sessionKey, ""), true
 		},
+		MenuAGYUpgrade: upgradeMenuRenderer(inputs.BackendUpgrades.loadAGYUpgradeView, inputs.UpgradePresentation, upgraderender.AGYSpec),
 	}
 }
 

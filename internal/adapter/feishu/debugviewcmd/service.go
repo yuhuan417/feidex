@@ -822,15 +822,17 @@ func (p DownloadPresentation) Completed(input fileshare.Execution, result filesh
 		var err error
 		card, err = a.DebugWorkspaceRender().RenderPathPickerCard(input.ID, input.Payload)
 		if err != nil {
-			card = RenderDownloadFailedCard(a, input.Request.LocalPath, input.WorkspaceCWD, cause.Error())
+			card = RenderDownloadFailedCard(a, input.SessionKey, input.Request.LocalPath, input.WorkspaceCWD, cause.Error())
 		}
 	} else {
-		card = RenderDownloadReadyCard(a, input.Request.LocalPath, input.WorkspaceCWD, feishu.SharedFileResult{FileName: result.FileName, URL: result.URL, SizeBytes: result.SizeBytes})
+		card = RenderDownloadReadyCard(a, input.SessionKey, input.Request.LocalPath, input.WorkspaceCWD, feishu.SharedFileResult{FileName: result.FileName, URL: result.URL, SizeBytes: result.SizeBytes})
 	}
 	_ = a.DebugOutbound().PatchCard(a.Context(), input.MessageID, card)
 }
 
 // RenderDownloadPreparingCard renders the download preparing card.
+// Empty SessionKey preserves the menu.tools breadcrumb while omitting the back
+// control for the short in-flight upload transition.
 func RenderDownloadPreparingCard(a Dependencies, selectedPath, workspaceCWD string) map[string]any {
 	displayPath := RenderDownloadDisplayPath(selectedPath, workspaceCWD)
 	lines := []string{
@@ -841,11 +843,14 @@ func RenderDownloadPreparingCard(a Dependencies, selectedPath, workspaceCWD stri
 		"",
 		"请稍候，这张卡片会自动刷新。",
 	}
-	return a.DebugRenderer().SimpleStatusCard("文件下载", "blue", strings.Join(lines, "\n"), nil)
+	return menuutil.PageCard{
+		Node: "menu.tools", Title: "文件下载", Color: "blue",
+		Body: strings.Join(lines, "\n"),
+	}.Render()
 }
 
 // RenderDownloadReadyCard renders the download ready card.
-func RenderDownloadReadyCard(a Dependencies, selectedPath, workspaceCWD string, result feishu.SharedFileResult) map[string]any {
+func RenderDownloadReadyCard(a Dependencies, sessionKey, selectedPath, workspaceCWD string, result feishu.SharedFileResult) map[string]any {
 	displayPath := RenderDownloadDisplayPath(selectedPath, workspaceCWD)
 	lines := []string{
 		"已生成文件下载链接（飞书云盘中转）。",
@@ -859,11 +864,14 @@ func RenderDownloadReadyCard(a Dependencies, selectedPath, workspaceCWD string, 
 	if url := strings.TrimSpace(result.URL); url != "" {
 		lines = append(lines, "", "[点击下载]("+url+")", url)
 	}
-	return a.DebugRenderer().SimpleStatusCard("文件下载", "green", strings.Join(lines, "\n"), nil)
+	return menuutil.PageCard{
+		Node: "menu.tools", BackAction: "menu.tools", SessionKey: sessionKey,
+		Title: "文件下载", Color: "green", Body: strings.Join(lines, "\n"),
+	}.Render()
 }
 
 // RenderDownloadFailedCard renders the download failed card.
-func RenderDownloadFailedCard(a Dependencies, selectedPath, workspaceCWD, errText string) map[string]any {
+func RenderDownloadFailedCard(a Dependencies, sessionKey, selectedPath, workspaceCWD, errText string) map[string]any {
 	displayPath := RenderDownloadDisplayPath(selectedPath, workspaceCWD)
 	lines := []string{
 		"生成下载链接失败。",
@@ -874,7 +882,10 @@ func RenderDownloadFailedCard(a Dependencies, selectedPath, workspaceCWD, errTex
 	if strings.TrimSpace(errText) != "" {
 		lines = append(lines, "", "错误: "+strings.TrimSpace(errText))
 	}
-	return a.DebugRenderer().SimpleStatusCard("文件下载", "orange", strings.Join(lines, "\n"), nil)
+	return menuutil.PageCard{
+		Node: "menu.tools", BackAction: "menu.tools", SessionKey: sessionKey,
+		Title: "文件下载", Color: "orange", Body: strings.Join(lines, "\n"),
+	}.Render()
 }
 
 func (d Dependencies) WorkspaceSelection() workspace.SelectionService {

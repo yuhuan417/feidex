@@ -278,12 +278,12 @@ func (s Service) renderGoalPageCard(title, color, body, sessionKey string, butto
 	}.Render()
 }
 
-func (s Service) renderGoalSavedCard(goal *conversation.ThreadGoal) map[string]any {
+func (s Service) renderGoalSavedCard(sessionKey string, goal *conversation.ThreadGoal) map[string]any {
 	lines := []string{"已设置 goal。"}
 	if goal != nil && strings.TrimSpace(goal.Objective) != "" {
 		lines = append(lines, "objective: "+strings.TrimSpace(goal.Objective))
 	}
-	return s.app.Renderer().SimpleStatusCard("Goal set", "green", strings.Join(lines, "\n"), nil)
+	return s.renderGoalPageCard("Goal set", "green", strings.Join(lines, "\n"), sessionKey, nil)
 }
 
 func renderGoalBody(goal conversation.ThreadGoal) string {
@@ -642,7 +642,7 @@ func (s Service) CompleteGoalReplaceConfirm(action *feishu.CardAction) (*callbac
 	s.recordContextFromAction(action, sessionKey, threadID)
 	return &callback.CardActionTriggerResponse{
 		Toast: &callback.Toast{Type: "success", Content: "已替换 goal"},
-		Card:  rawCard(s.renderGoalSavedCard(goal)),
+		Card:  rawCard(s.renderGoalSavedCard(sessionKey, goal)),
 	}, nil
 }
 
@@ -690,7 +690,7 @@ func (s Service) CompleteGoalEditSubmit(action *feishu.CardAction) (*callback.Ca
 	s.recordContextFromAction(action, sessionKey, threadID)
 	return &callback.CardActionTriggerResponse{
 		Toast: &callback.Toast{Type: "success", Content: "已更新 goal"},
-		Card:  rawCard(s.renderGoalSavedCard(goal)),
+		Card:  rawCard(s.renderGoalSavedCard(sessionKey, goal)),
 	}, nil
 }
 

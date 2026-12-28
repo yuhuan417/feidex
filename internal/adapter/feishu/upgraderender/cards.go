@@ -146,16 +146,17 @@ func RenderUpgradeConfirmCard(spec Spec, sessionKey, requestID string, currentVe
 	}.Render()
 }
 
-// RenderUpgradePreparingCard renders the in-flight and canceled states of an
-// upgrade request. These are status displays rather than menu pages: the card
-// is patched in place (the cancel state is replaced by the status card as soon
-// as the cancel round-trip lands), so it claims no breadcrumb and offers no
-// back control.
+// RenderUpgradePreparingCard renders the short in-flight preparing state of an
+// upgrade check/prepare action. Because the card is patched in place once the
+// async check finishes, it preserves the declared breadcrumb (empty SessionKey)
+// and omits the back control so a premature navigation cannot be overwritten.
 func RenderUpgradePreparingCard(spec Spec, body string) map[string]any {
 	if strings.TrimSpace(body) == "" {
 		body = "正在准备 " + spec.Name + " 升级信息，请稍候。\n\n这张卡片会自动刷新。"
 	}
-	return feishu.SimpleStatusCard(spec.Name+" 管理", "blue", body, nil)
+	return appmenuutil.PageCard{
+		Node: spec.MenuAction, Title: spec.Name + " 管理", Color: "blue", Body: body,
+	}.Render()
 }
 
 func RenderUpgradeFailedCard(spec Spec, sessionKey, errText string) map[string]any {
@@ -169,10 +170,9 @@ func RenderUpgradeFailedCard(spec Spec, sessionKey, errText string) map[string]a
 	}.Render()
 }
 
-// RenderUpgradeOperationCard renders the in-flight and finished upgrade states.
-// Like the preparing card these are status displays, not menu pages: the card
-// is patched in place by the maintenance runner, so it claims no breadcrumb and
-// offers no back control. Its own panel controls stay.
+// RenderUpgradeOperationCard renders the in-flight and finished upgrade states
+// through PageCard so the card keeps its declared breadcrumb and a final back
+// control alongside its own panel actions.
 func RenderUpgradeOperationCard(spec Spec, sessionKey string, snapshot BackendUpgradeSnapshot) map[string]any {
 	lines := []string{
 		"当前版本: `" + textutil.FirstNonEmpty(snapshot.CurrentVersion, "-") + "`",
@@ -206,11 +206,14 @@ func RenderUpgradeOperationCard(spec Spec, sessionKey string, snapshot BackendUp
 		}
 		lines = append(lines, "结果: `"+UpgradeResultText(snapshot.Result)+"`")
 	}
-	return feishu.SimpleStatusCard(title, color, strings.Join(lines, "\n"), buttons)
+	return appmenuutil.PageCard{
+		Node: spec.MenuAction, SessionKey: sessionKey, Title: title, Color: color,
+		Body: strings.Join(lines, "\n"), Buttons: buttons,
+	}.Render()
 }
 
 // RenderRestartOperationCard renders the in-flight and finished restart states
-// as status displays, matching RenderUpgradeOperationCard.
+// through PageCard, matching RenderUpgradeOperationCard.
 func RenderRestartOperationCard(spec Spec, sessionKey string, snapshot BackendRestartSnapshot) map[string]any {
 	lines := []string{
 		"当前版本: `" + textutil.FirstNonEmpty(snapshot.CurrentVersion, "-") + "`",
@@ -236,5 +239,8 @@ func RenderRestartOperationCard(spec Spec, sessionKey string, snapshot BackendRe
 		}
 		lines = append(lines, "结果: `"+RestartResultText(snapshot.Result)+"`")
 	}
-	return feishu.SimpleStatusCard(title, color, strings.Join(lines, "\n"), UpgradeStatusButtons(spec, sessionKey, snapshot.Running))
+	return appmenuutil.PageCard{
+		Node: spec.MenuAction, SessionKey: sessionKey, Title: title, Color: color,
+		Body: strings.Join(lines, "\n"), Buttons: UpgradeStatusButtons(spec, sessionKey, snapshot.Running),
+	}.Render()
 }

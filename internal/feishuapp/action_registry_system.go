@@ -40,11 +40,17 @@ func systemCardActionHandlers(inputs SystemCardActionInputs) map[string]cardActi
 		"menu.dsh_status": func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
 			return inputs.DSHStatus.CompleteMenuDSHStatus(action, actionSessionKey(action))
 		},
+		"menu.dsh_upgrade": func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
+			return inputs.BackendUpgrades.completeUpgradeCheck(backendUpgradeDSH, action, backendUpgradeCommandCompleter(inputs.BackendActions))
+		},
 		"dsh.reconnect": func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
 			return inputs.DSHStatus.CompleteDSHReconnect(action, actionSessionKey(action))
 		},
 		"menu.agy_status": func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
 			return inputs.AGYStatus.CompleteMenuAGYStatus(action, actionSessionKey(action))
+		},
+		"menu.agy_upgrade": func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
+			return inputs.BackendUpgrades.completeUpgradeCheck(backendUpgradeAGY, action, backendUpgradeCommandCompleter(inputs.BackendActions))
 		},
 		"agy.reconnect": func(action *feishu.CardAction) (*callback.CardActionTriggerResponse, error) {
 			return inputs.AGYStatus.CompleteAGYReconnect(action, actionSessionKey(action))

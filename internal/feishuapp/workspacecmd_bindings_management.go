@@ -88,6 +88,9 @@ func BuildWorkspaceManagementService(inputs WorkspaceManagementInputs) *appworks
 			RenderNewCard: func(sessionKey, requestID string, payload appworkspacecmd.NewPayload) map[string]any {
 				return inputs.Presentation.RenderWorkspaceNewCard(sessionKey, requestID, payload)
 			},
+			RenderNewSuccessCard: func(sessionKey, workspaceID, targetDir string) map[string]any {
+				return inputs.Presentation.RenderWorkspaceNewSuccessCard(sessionKey, workspaceID, targetDir)
+			},
 			RenderCloneCard: func(sessionKey, requestID string, payload appworkspacecmd.ClonePayload) map[string]any {
 				return inputs.Presentation.RenderWorkspaceCloneCard(sessionKey, requestID, payload)
 			},

@@ -120,12 +120,15 @@ func NewUpgradeService(app *DefaultApp, deps UpgradeServiceDeps, useCase *upgrad
 // Card rendering methods
 // ---------------------------------------------------------------------------
 
-// RenderUpgradePreparingCard renders the "checking for upgrades" card. It is a
-// status display rather than a menu page: the check is in flight and the card
-// is patched in place, so it claims no breadcrumb and offers no back control.
+// RenderUpgradePreparingCard renders the short in-flight "checking for
+// upgrades" transition card. Because the card is patched in place once the
+// check completes, it preserves the declared breadcrumb (empty SessionKey) and
+// omits the back control so a premature navigation cannot be overwritten.
 func (s UpgradeService) RenderUpgradePreparingCard() map[string]any {
 	body := "正在检查可升级版本，请稍候。\n\n这张卡片会自动刷新。"
-	return feishu.SimpleStatusCard("升级服务", "blue", body, nil)
+	return appmenuutil.PageCard{
+		Node: "menu.upgrade", Title: "升级服务", Color: "blue", Body: body,
+	}.Render()
 }
 
 // RenderUpgradeFailedCard renders the "upgrade check failed" card.
@@ -295,12 +298,15 @@ func (s UpgradeService) CompleteUpgradeAction(action *feishu.CardAction, actionN
 		}
 		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "success", Content: "已取消升级"}, Card: rawCard(s.deps.RenderSystemMenuCard(req.SessionKey))}, nil
 	}
-	payload, _, err := s.useCase.Confirm(s.context(), id, action.UserID, action.MessageID)
+	payload, key, err := s.useCase.Confirm(s.context(), id, action.UserID, action.MessageID)
 	if err != nil {
 		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "warning", Content: err.Error()}}, nil
 	}
+	sessionKey := firstNonEmpty(key, actionSessionKey(action))
 	body := strings.Join([]string{UpgradeStartedSummaryLine(payload), "后台任务: `" + payload.UnitName + "`", "服务即将重启；如果启动失败会自动回退。"}, "\n")
-	return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "success", Content: "已开始升级"}, Card: rawCard(feishu.SimpleStatusCard("升级中", "orange", body, nil))}, nil
+	return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "success", Content: "已开始升级"}, Card: rawCard(appmenuutil.PageCard{
+		Node: "menu.upgrade", SessionKey: sessionKey, Title: "升级中", Color: "orange", Body: body,
+	}.Render())}, nil
 }
 
 // ---------------------------------------------------------------------------

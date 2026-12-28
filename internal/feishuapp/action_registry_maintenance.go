@@ -15,8 +15,8 @@ type MaintenanceCardActionInputs struct {
 }
 
 func backendUpgradeCommandCompleter(service appbackend.ActionService) upgradeActionCommandCompleter {
-	return func(action *feishu.CardAction, sessionKey, rawCommand, toastText string, preparingCard map[string]any, failureCard func(string, string) map[string]any, patchLog string) (*callback.CardActionTriggerResponse, error) {
-		return service.CompleteAsyncCommandAction(action, sessionKey, rawCommand, "menu.group.backend", toastText, preparingCard, nil, failureCard, patchLog)
+	return func(action *feishu.CardAction, sessionKey, rawCommand, fallbackAction, toastText string, preparingCard map[string]any, failureCard func(string, string) map[string]any, patchLog string) (*callback.CardActionTriggerResponse, error) {
+		return service.CompleteAsyncCommandAction(action, sessionKey, rawCommand, fallbackAction, toastText, preparingCard, nil, failureCard, patchLog)
 	}
 }
 

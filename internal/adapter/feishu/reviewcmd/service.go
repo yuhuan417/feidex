@@ -650,7 +650,10 @@ func (s ReviewFormService) completeReviewFormSubmitSync(action *feishu.CardActio
 	if err != nil {
 		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "warning", Content: err.Error()}}, nil
 	}
-	return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "success", Content: "已启动 review"}, Card: rawCard(s.app.ReviewRenderer().SimpleStatusCard("Review 已启动", "blue", appreview.ConfirmationText(target), nil))}, nil
+	return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "success", Content: "已启动 review"}, Card: rawCard(menuutil.PageCard{
+		Node: "menu.review", BackAction: "menu.review", SessionKey: pending.SessionKey,
+		Title: "Review 已启动", Color: "blue", Body: appreview.ConfirmationText(target),
+	}.Render())}, nil
 }
 func (s ReviewFormService) reviewPendingForAction(action *feishu.CardAction, mode string) (*state.PendingRequest, ReviewPendingPayload, *callback.CardActionTriggerResponse) {
 	if action == nil {
