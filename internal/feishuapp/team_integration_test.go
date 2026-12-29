@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"feidex/internal/adapter/feishu/mcpbridge"
+	"feidex/internal/adapter/feishu/teamcmd"
 	"feidex/internal/adapter/feishu/turnitem"
 	"feidex/internal/adapter/teamhub"
 	"feidex/internal/application"
@@ -200,6 +201,9 @@ func TestTeamDualFrontendEndToEndAndMCPTools(t *testing.T) {
 	workerSub := workerApp.State().Submission(workerSubID)
 	if workerSub == nil || workerSub.Kind != "team_task" || workerSub.TeamTaskID != "T-1" {
 		t.Fatalf("unexpected worker submission: %+v", workerSub)
+	}
+	if !strings.Contains(workerSub.InputText, "严禁作弊") || !strings.Contains(workerSub.InputText, "如实汇报") {
+		t.Fatalf("expected anti-cheating discipline in worker prompt, got:\n%s", workerSub.InputText)
 	}
 
 	// Verify PrepareTeamPrompt injects context once per thread/config_version and re-injects on config bump.
@@ -659,5 +663,70 @@ func TestTeamStartCorrelatesAppScopedOpenIDs(t *testing.T) {
 	}
 	if snap, err := hub.Service.GetSnapshot(chatID); err != nil || len(snap.Team.Members) != 2 {
 		t.Fatalf("expected 2 members after re-add, got %+v err=%v", snap, err)
+	}
+}
+
+func TestTeamWorkerReworkPromptAndRoundLimitCard(t *testing.T) {
+	tmp := t.TempDir()
+	wsDir := filepath.Join(tmp, "ws")
+	store, err := state.Open(filepath.Join(tmp, "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := teamhub.NewHub(tmp)
+	ctx := context.Background()
+	if err := hub.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = hub.Stop(ctx) }()
+
+	cfg := config.Default()
+	cfg.DataDir = tmp
+	cfg.Feishu.Backend = domainbackend.BackendDSH
+	cfg.Workspaces = []config.Workspace{{ID: "ws-shared", Name: "Shared", Cwd: wsDir, ApprovalPolicy: "never", SandboxMode: "danger-full-access"}}
+	workerFF := &fakeFeishuClient{botOpenID: "ou_dsh", botName: "DSH"}
+	workerApp := prepareTestApp(&Frontend{cfg: cfg, store: store, frontendID: "dsh", feishu: workerFF, asyncRunner: func(func()) {}})
+	workerApp.bindings.Team = NewTeamService(hub, "dsh", func() string { return domainbackend.BackendDSH }, workerApp.Feishu(), workerApp.Config(), workerApp.ConfigMu(), *workerApp.runtimeOwner.EffectRunner, workerApp.Context, NewTeamStateAdapter(workerApp.State()))
+	regInputs := TeamRegisterInputs{
+		Primary: workerApp.bindings.Primary, Submissions: workerApp.bindings.Submissions,
+		SubmissionLookup: workerApp.bindings.SubmissionLookup, ServerRequests: workerApp.bindings.ServerRequests,
+		PendingReplies: workerApp.bindings.PendingReplies, TurnPresentation: workerApp.bindings.TurnPresentation,
+		SessionActors: workerApp.runtimeOwner.SessionActors, Lifecycle: &workerApp.runtimeOwner.Lifecycle,
+		AsyncRunner: workerApp.asyncRunner,
+	}
+	chatID := "oc_rework"
+	sessionKey := identity.CanonicalSessionKey("dsh", "feishu:chat:"+chatID)
+	if err := workerApp.State().SaveAgentBinding(&state.AgentBinding{
+		ID: defaultBindingID("dsh", "group", chatID), FrontendID: "dsh", ChatID: chatID, ChatType: "group",
+		WorkspaceID: "ws-shared", Status: state.AgentBindingStatusActive.String(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := workerApp.State().SaveSession(&conversation.Session{
+		Key: sessionKey, ChatID: chatID, ChatType: "group", WorkspaceID: "ws-shared", Status: conversation.SessionStatusIdle.String(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := workerApp.bindings.Team.enqueueWorkerTask(ctx, regInputs, teamapp.WorkerTaskEnqueueRequest{
+		ChatID: chatID, TaskID: "T-9", Round: 2, MaxRounds: 3, Title: "fix calc",
+		Instruction: "handle negative values", LeadFrontendID: "agy", LeadHandle: "agy",
+		WorkerFrontendID: "dsh", WorkerHandle: "dsh",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub := workerApp.State().Submission(res.SubmissionID)
+	if sub == nil || !strings.Contains(sub.InputText, "这是第 2/3 轮返工") || !strings.Contains(sub.InputText, "严禁作弊") {
+		t.Fatalf("expected rework reminder and anti-cheating discipline, got %+v", sub)
+	}
+
+	card := teamcmd.RenderRoundLimitCard(sessionKey, &domainteam.Task{
+		ID: "T-9", Title: "fix calc", Round: 3, MaxRounds: 3, PauseReason: "negative case still fails",
+	})
+	raw, _ := json.Marshal(card)
+	body := string(raw)
+	if !strings.Contains(body, "团队任务连续 3 轮未完成 · 需要人类介入") || !strings.Contains(body, "negative case still fails") {
+		t.Fatalf("round limit card missing updated title or pause reason: %s", body)
 	}
 }

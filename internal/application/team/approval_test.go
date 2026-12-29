@@ -19,7 +19,7 @@ func setupApprovalTestService(t *testing.T) (*Service, *fakeRegistry, *memRepo, 
 			"dsh": {FrontendID: "dsh", BotOpenID: "ou_dsh", DisplayName: "DSH", Backend: "dsh", WorkspaceID: "ws", WorkspaceCwd: ws},
 		},
 	}
-	svc := NewService(repo, reg, fakeGit{}, nil)
+	svc := NewService(repo, reg, &fakeGit{}, nil)
 	ctx := context.Background()
 	if _, err := svc.StartTeamByOpenIDs(ctx, "oc_app", "ou_agy", []string{"ou_dsh"}); err != nil {
 		t.Fatal(err)

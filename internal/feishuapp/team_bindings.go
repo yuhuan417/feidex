@@ -333,11 +333,19 @@ func (s *TeamService) enqueueWorkerTask(ctx context.Context, inputs TeamRegister
 	if strings.TrimSpace(req.Title) != "" {
 		fmt.Fprintf(&prompt, "标题: %s\n", strings.TrimSpace(req.Title))
 	}
+	if req.Round > 1 {
+		fmt.Fprintf(&prompt, "注意：这是第 %d/%d 轮返工，请聚焦修复 Lead 本轮指出的具体问题，避免原地打转；若到达第 %d 轮仍未达标将暂停交由人类介入。\n", req.Round, req.MaxRounds, req.MaxRounds)
+	}
 	fmt.Fprintf(&prompt, "\n%s\n", strings.TrimSpace(req.Instruction))
 	if acc := strings.TrimSpace(req.AcceptanceCriteria); acc != "" {
 		fmt.Fprintf(&prompt, "\n验收标准:\n%s\n", acc)
 	}
-	prompt.WriteString("\n完成后请直接输出简洁的最终总结（改了哪些文件、运行了哪些验证及结果）。")
+	prompt.WriteString("\n执行纪律:\n")
+	prompt.WriteString("- 严格控制范围：只修改本任务必要的文件，不要顺手改动无关代码或配置。\n")
+	prompt.WriteString("- 严禁作弊：禁止删除、跳过或弱化现有测试/断言以强行通过，禁止硬编码假返回值或掩盖错误。\n")
+	prompt.WriteString("- 如实汇报：只报告实际运行过的验证命令与真实输出结果（未运行请明确写“未运行”），禁止编造。\n")
+	prompt.WriteString("- 阻塞直报：遇到卡点、环境缺失或需求歧义时，直接说明阻塞原因与已尝试方案，禁止假装完成。\n")
+	prompt.WriteString("\n完成后请输出简洁的最终总结：1）改动文件与核心变更；2）实际执行的验证命令与真实结果；3）遗留风险或阻塞。")
 
 	sub := &domainsubmission.Submission{
 		SessionKey:           sessionKey,

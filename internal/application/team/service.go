@@ -786,17 +786,25 @@ func (s *Service) Dispatch(ctx context.Context, req DispatchRequest) (DispatchRe
 				if roundLimit {
 					s.registry.NotifyRoundLimit(ctx, callerID, chatID, task)
 				}
-				return DispatchResponse{}, err
+				return DispatchResponse{}, fmt.Errorf("%w: task %s 已连续 %d/%d 轮未完成并暂停等待人类介入（已发送飞书介入卡片）；请勿另起新 task_id 绕过限制，请向人类汇总卡点、已尝试方案与建议后停下来等待指示", domainteam.ErrRoundLimitExceeded, task.ID, task.Round, task.MaxRounds)
 			}
 			mu.Unlock()
 			return DispatchResponse{}, err
 		}
 		existing.AssigneeFrontendID = workerMember.FrontendID
-		if baseHead != "" {
+		if strings.TrimSpace(existing.BaseGitHead) == "" && baseHead != "" {
 			existing.BaseGitHead = baseHead
 		}
 		task = existing
 	} else {
+		if src := strings.TrimSpace(req.SourceTriggerMessageID); src != "" {
+			for _, existing := range snap.Tasks {
+				if existing != nil && existing.Status == domainteam.TaskPausedRoundLimit && strings.TrimSpace(existing.SourceTriggerMessageID) == src {
+					mu.Unlock()
+					return DispatchResponse{}, fmt.Errorf("%w: task %s 已达轮次上限并暂停等待人类介入，禁止在同一请求内新建任务绕过上限，请先向人类汇报卡点等待指示", domainteam.ErrRoundLimitExceeded, existing.ID)
+				}
+			}
+		}
 		if err := domainteam.ValidateTaskDAG(snap.Tasks, "", req.BlockedBy); err != nil {
 			mu.Unlock()
 			return DispatchResponse{}, err
@@ -1115,6 +1123,13 @@ func (s *Service) ObserveTurnCompleted(ctx context.Context, input TurnCompletedI
 		return
 	}
 	task.ApplyWorkerResult(result, now)
+	if resultStatus == domainteam.TaskFailed && task.Round >= task.MaxRounds {
+		reason := strings.TrimSpace(result.LastError)
+		if reason == "" {
+			reason = fmt.Sprintf("Worker 连续 %d 轮执行失败", task.Round)
+		}
+		task.PauseForRoundLimit(reason, now)
+	}
 	if err := s.saveSnapshot(chatID, snap); err != nil {
 		mu.Unlock()
 		slog.Warn("save team worker result failed", "chat_id", chatID, "task_id", input.TaskID, "error", err)
@@ -1131,7 +1146,10 @@ func (s *Service) ObserveTurnCompleted(ctx context.Context, input TurnCompletedI
 	if !teamActive || s.registry == nil {
 		return
 	}
-	packet := formatVerificationPacket(callbackTask, workerMember.Handle, workerBackend, workerCwd, result, diff.IsGit, truncated)
+	if callbackTask.Status == domainteam.TaskPausedRoundLimit {
+		s.registry.NotifyRoundLimit(ctx, leadID, chatID, callbackTask)
+	}
+	packet := formatVerificationPacket(callbackTask, workerMember.Handle, workerBackend, workerCwd, result, diff, truncated)
 	if err := s.registry.EnqueueLeadCallback(ctx, LeadCallbackRequest{
 		ChatID:                   chatID,
 		TaskID:                   callbackTask.ID,
@@ -1199,7 +1217,9 @@ func (s *Service) LeadPromptPrefix(chatID, frontendID, sessionKey, threadID stri
 	lines = append(lines, "协作准则:")
 	lines = append(lines, "- 简单问答与纯讨论直接回复人类，不要派单。")
 	lines = append(lines, "- 大面积仓库检索、代码实现、测试编译修补循环优先委派给 Worker；陌生大需求可先派只读调研再派修改。")
-	lines = append(lines, "- 收到 Worker 验收包后只按需抽查关键 diff 或验证命令，不要重读整个仓库。")
+	lines = append(lines, "- 严禁信任 Worker 自述：Worker 可能幻觉、偷懒、漏测、删弱测试或改动范围外文件；凡涉及代码或文件改动，必须基于真实 diff 与可复核的验证证据逐条核对验收标准后，才可调用 team_complete。")
+	lines = append(lines, "- 验收发现不达标、证据不足或偏离需求时，直接指出具体文件/问题调用 team_dispatch(task_id=...) 打回返工；不要放水通过。")
+	lines = append(lines, "- 同一个任务到达轮次上限（默认 3 轮）仍未完成时，说明 Worker 可能已陷入死循环：严禁新建 task_id 绕过限制，必须停下来向人类汇总卡点、已尝试方案与介入建议。")
 	lines = append(lines, "- 派单为异步：调用派单工具后会立即返回，请简短告知人类已派单并结束本轮等待自动回推。")
 	lines = append(lines, "- 收到 Worker 待审批请求时优先调用 team_approval_decide；可安全复用的同类命令/编辑请用 allow_for_task，红线或不确定时用 escalate。")
 	if hasMCP {
@@ -1265,17 +1285,28 @@ func (s *Service) ResolveScopeToken(token string) (ScopeClaims, bool) {
 	return s.tokens.Resolve(token)
 }
 
-func formatVerificationPacket(task *domainteam.Task, workerHandle, workerBackend, workerCwd string, res domainteam.TaskResult, isGit, truncated bool) string {
+func formatVerificationPacket(task *domainteam.Task, workerHandle, workerBackend, workerCwd string, res domainteam.TaskResult, diff GitDiffSummary, truncated bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "[Feidex Team · 任务回调]\n")
 	fmt.Fprintf(&b, "Task: %s (round %d/%d) | Worker: @%s (%s) | Status: %s | Duration: %s\n",
 		task.ID, task.Round, task.MaxRounds, workerHandle, workerBackend, res.Status, formatDuration(res.DurationSec))
+	if title := strings.TrimSpace(task.Title); title != "" {
+		fmt.Fprintf(&b, "Title: %s\n", title)
+	}
 	if strings.TrimSpace(workerCwd) != "" {
 		fmt.Fprintf(&b, "Workspace: %s (same_workspace=%t)\n", workerCwd, res.SameWorkspace)
 	}
+	if acc := strings.TrimSpace(task.AcceptanceCriteria); acc != "" {
+		b.WriteString("\n## 验收标准（派单时约定，须逐条核对）\n")
+		b.WriteString(acc + "\n")
+	} else if len(task.History) > 0 && strings.TrimSpace(task.History[0].Instruction) != "" {
+		origGoal, _ := truncateRunes(strings.TrimSpace(task.History[0].Instruction), 600)
+		b.WriteString("\n## 原始任务目标\n")
+		b.WriteString(origGoal + "\n")
+	}
 	if res.SameWorkspace {
 		b.WriteString("\n## Git Status / Diff Stat (Feidex 本地采集)\n")
-		if !isGit {
+		if !diff.IsGit {
 			b.WriteString("(not a git repository)\n")
 		} else {
 			if strings.TrimSpace(res.GitStatusShort) == "" && strings.TrimSpace(res.GitDiffStat) == "" {
@@ -1287,6 +1318,24 @@ func formatVerificationPacket(task *domainteam.Task, workerHandle, workerBackend
 				if strings.TrimSpace(res.GitDiffStat) != "" {
 					b.WriteString(strings.TrimSpace(res.GitDiffStat) + "\n")
 				}
+			}
+			b.WriteString("\n## 实际代码 Diff（Feidex 本地采集，以此为准而非 Worker 自述）\n")
+			if strings.TrimSpace(diff.InlineDiff) != "" {
+				b.WriteString("```diff\n")
+				b.WriteString(diff.InlineDiff)
+				if !strings.HasSuffix(diff.InlineDiff, "\n") {
+					b.WriteByte('\n')
+				}
+				b.WriteString("```\n")
+				if diff.DiffTruncated {
+					cmd := "git diff -- <file>"
+					if base := strings.TrimSpace(task.BaseGitHead); base != "" {
+						cmd = fmt.Sprintf("git diff %s -- <file>", base)
+					}
+					fmt.Fprintf(&b, "（Diff 共 %d 行，已按上限截断；请对未展示的关键文件执行 `%s` 核对）\n", diff.DiffTotalLines, cmd)
+				}
+			} else {
+				b.WriteString("(no tracked/untracked text diff)\n")
 			}
 		}
 	}
@@ -1303,10 +1352,19 @@ func formatVerificationPacket(task *domainteam.Task, workerHandle, workerBackend
 	} else {
 		b.WriteString(strings.TrimSpace(res.Summary) + "\n")
 	}
-	b.WriteString("\n请验收：\n")
-	b.WriteString("- 如需核对细节，仅按需查看关键文件 diff 或执行验证命令；\n")
-	fmt.Fprintf(&b, "- 验收通过：调用 team_complete(task_id=%q) 并向人类输出简洁最终总结；\n", task.ID)
-	fmt.Fprintf(&b, "- 需要修改：调用 team_dispatch(task_id=%q, instruction=\"具体修改点...\") 打回续改（Worker 保留原上下文），然后结束本轮等待。", task.ID)
+	b.WriteString("\n⚠️ 验收铁律：严禁轻信 Worker 自述！请逐条核对上方「验收标准」与「实际代码 Diff」，重点检查是否漏实现、删弱测试断言、伪造输出或改动范围外文件；如测试证据不足，请亲自运行关键验证命令。\n")
+	switch {
+	case task.Status == domainteam.TaskPausedRoundLimit:
+		fmt.Fprintf(&b, "- 任务 %s 已连续 %d/%d 轮未完成并暂停等待人类介入（已发送飞书介入卡片）。\n", task.ID, task.Round, task.MaxRounds)
+		b.WriteString("- 严禁再次派单或新建 task_id 绕过限制；请立即向人类汇总各轮卡点、已尝试方案与介入建议，然后停下来等待指示。")
+	case task.Round >= task.MaxRounds:
+		fmt.Fprintf(&b, "⚠️ 本轮为最后 1 轮（%d/%d）：\n", task.Round, task.MaxRounds)
+		fmt.Fprintf(&b, "- 验收通过：调用 team_complete(task_id=%q) 并向人类输出简洁最终总结；\n", task.ID)
+		fmt.Fprintf(&b, "- 仍未达标：调用 team_dispatch(task_id=%q, instruction=\"具体卡点...\") 以暂停并发送人类介入卡片（不要新建 task_id），随后向人类汇总各轮卡点、已尝试方案与介入建议，停下来等待人类指示。", task.ID)
+	default:
+		fmt.Fprintf(&b, "- 验收通过：调用 team_complete(task_id=%q) 并向人类输出简洁最终总结；\n", task.ID)
+		fmt.Fprintf(&b, "- 仍未达标：调用 team_dispatch(task_id=%q, instruction=\"具体文件与修改点...\") 打回续改（Worker 保留原上下文），然后结束本轮等待。", task.ID)
+	}
 	return b.String()
 }
 

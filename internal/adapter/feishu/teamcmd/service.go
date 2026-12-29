@@ -310,8 +310,17 @@ func RenderRoundLimitCard(sessionKey string, task *domainteam.Task) map[string]a
 	if task == nil {
 		return nil
 	}
-	body := fmt.Sprintf("任务 **%s**（%s）已达到最大验收轮次 `%d/%d`，自动派单已暂停。\n\n请选择追加轮次或终止任务。",
-		task.ID, task.Title, task.Round, task.MaxRounds)
+	title := fmt.Sprintf("团队任务连续 %d 轮未完成 · 需要人类介入", task.Round)
+	reason := strings.TrimSpace(task.PauseReason)
+	if reason == "" && task.LastResult != nil {
+		reason = strings.TrimSpace(task.LastResult.LastError)
+	}
+	var lines []string
+	lines = append(lines, fmt.Sprintf("任务 **%s**（%s）已连续 `%d/%d` 轮未完成，Worker 可能已陷入牛角尖，自动派单已暂停。", task.ID, task.Title, task.Round, task.MaxRounds))
+	if reason != "" {
+		lines = append(lines, "", "最近卡点："+reason)
+	}
+	lines = append(lines, "", "你可以直接在群里回复指导思路，或点击下方按钮追加轮次 / 取消任务。")
 	buttons := []feishu.Button{
 		{
 			Text: fmt.Sprintf("追加 2 轮 (%s)", task.ID),
@@ -333,7 +342,7 @@ func RenderRoundLimitCard(sessionKey string, task *domainteam.Task) map[string]a
 			},
 		},
 	}
-	return feishu.SimpleStatusCard("团队任务达到轮次上限", "orange", body, buttons)
+	return feishu.SimpleStatusCard(title, "orange", strings.Join(lines, "\n"), buttons)
 }
 
 func firstNonEmpty(values ...string) string {

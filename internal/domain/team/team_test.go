@@ -90,18 +90,23 @@ func TestTaskCASRoundLimitAndExtend(t *testing.T) {
 		t.Fatalf("Redispatch(round 2) error = %v", err)
 	}
 	task.ApplyWorkerResult(TaskResult{Status: TaskCompleted, Summary: "round 2 done"}, 106)
-	if err := task.Redispatch("step 3", "", task.Revision, false, nil, "", 107); !errors.Is(err, ErrRoundLimitExceeded) {
+	if err := task.Redispatch("step 3 blocker", "", task.Revision, false, nil, "", 107); !errors.Is(err, ErrRoundLimitExceeded) {
 		t.Fatalf("Redispatch(round 3) = %v, want ErrRoundLimitExceeded", err)
 	}
-	if task.Status != TaskPausedRoundLimit {
-		t.Fatalf("status = %s, want paused_round_limit", task.Status)
+	if task.Status != TaskPausedRoundLimit || task.PauseReason != "step 3 blocker" {
+		t.Fatalf("status=%s pause_reason=%q, want paused_round_limit/step 3 blocker", task.Status, task.PauseReason)
 	}
 	if err := task.ExtendMaxRounds(2, 108); err != nil {
 		t.Fatal(err)
 	}
-	if task.MaxRounds != 4 || task.Status != TaskAwaitingReview {
+	if task.MaxRounds != 4 || task.Status != TaskAwaitingReview || task.PauseReason != "" {
 		t.Fatalf("after extend: %+v", task)
 	}
+	task.PauseForRoundLimit("worker stuck", 108)
+	if task.Status != TaskPausedRoundLimit || task.PauseReason != "worker stuck" {
+		t.Fatalf("after PauseForRoundLimit: %+v", task)
+	}
+	task.ExtendMaxRounds(1, 108)
 	if err := task.Redispatch("step 3", "", task.Revision, false, nil, "", 109); err != nil {
 		t.Fatalf("Redispatch after extend error = %v", err)
 	}

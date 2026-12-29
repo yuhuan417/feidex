@@ -141,9 +141,12 @@ type FrontendRegistry interface {
 }
 
 type GitDiffSummary struct {
-	IsGit       bool
-	StatusShort string
-	DiffStat    string
+	IsGit          bool
+	StatusShort    string
+	DiffStat       string
+	InlineDiff     string
+	DiffTruncated  bool
+	DiffTotalLines int
 }
 
 type GitEvidenceCollector interface {

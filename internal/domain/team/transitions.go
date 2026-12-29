@@ -413,6 +413,7 @@ func (t *Task) Redispatch(instruction, acceptance string, expectedRev uint64, fr
 	}
 	if t.Round >= t.MaxRounds {
 		t.Status = TaskPausedRoundLimit
+		t.PauseReason = strings.TrimSpace(instruction)
 		t.Revision++
 		t.UpdatedAt = now
 		return fmt.Errorf("%w: %d/%d", ErrRoundLimitExceeded, t.Round, t.MaxRounds)
@@ -443,6 +444,16 @@ func (t *Task) Redispatch(instruction, acceptance string, expectedRev uint64, fr
 	return nil
 }
 
+func (t *Task) PauseForRoundLimit(reason string, now int64) {
+	if t == nil {
+		return
+	}
+	t.Status = TaskPausedRoundLimit
+	t.PauseReason = strings.TrimSpace(reason)
+	t.Revision++
+	t.UpdatedAt = now
+}
+
 func (t *Task) ExtendMaxRounds(delta int, now int64) error {
 	if t == nil {
 		return ErrTaskNotFound
@@ -454,6 +465,7 @@ func (t *Task) ExtendMaxRounds(delta int, now int64) error {
 	if t.Status == TaskPausedRoundLimit {
 		t.Status = TaskAwaitingReview
 	}
+	t.PauseReason = ""
 	t.Revision++
 	t.UpdatedAt = now
 	return nil

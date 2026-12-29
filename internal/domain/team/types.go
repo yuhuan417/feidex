@@ -121,6 +121,7 @@ type Task struct {
 	WorkerSessionKey       string            `json:"worker_session_key,omitempty"`
 	WorkerSubmissionID     string            `json:"worker_submission_id,omitempty"`
 	WorkerAnchorMsgID      string            `json:"worker_anchor_msg_id,omitempty"`
+	PauseReason            string            `json:"pause_reason,omitempty"`
 	LastResult             *TaskResult       `json:"last_result,omitempty"`
 	History                []TaskRoundRecord `json:"history,omitempty"`
 	CreatedAt              int64             `json:"created_at"`

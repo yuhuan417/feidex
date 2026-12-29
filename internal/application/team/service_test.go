@@ -160,11 +160,34 @@ func (f *fakeRegistry) RefreshLeadMCP(_ context.Context, id, _ string) {
 }
 func (f *fakeRegistry) ScheduleAnnouncementRefresh(string) {}
 
-type fakeGit struct{}
+type fakeGit struct {
+	heads []string
+	idx   int
+	diff  *GitDiffSummary
+}
 
-func (fakeGit) HeadSHA(context.Context, string) string { return "abc123" }
-func (fakeGit) DiffSummary(context.Context, string, string) GitDiffSummary {
-	return GitDiffSummary{IsGit: true, StatusShort: "M a.go", DiffStat: "a.go | 2 +-"}
+func (g *fakeGit) HeadSHA(context.Context, string) string {
+	if g != nil && len(g.heads) > 0 {
+		i := g.idx
+		if i >= len(g.heads) {
+			i = len(g.heads) - 1
+		}
+		g.idx++
+		return g.heads[i]
+	}
+	return "abc123"
+}
+func (g *fakeGit) DiffSummary(context.Context, string, string) GitDiffSummary {
+	if g != nil && g.diff != nil {
+		return *g.diff
+	}
+	return GitDiffSummary{
+		IsGit:          true,
+		StatusShort:    "M a.go",
+		DiffStat:       "a.go | 2 +-",
+		InlineDiff:     "diff --git a/a.go b/a.go\n+return 2",
+		DiffTotalLines: 2,
+	}
 }
 
 func TestDispatchVerifyRedispatchCompleteAndGuards(t *testing.T) {
@@ -175,7 +198,7 @@ func TestDispatchVerifyRedispatchCompleteAndGuards(t *testing.T) {
 			"dsh": {FrontendID: "dsh", BotOpenID: "ou_dsh", DisplayName: "DSH", Backend: "dsh", WorkspaceID: "ws", WorkspaceCwd: "/repo"},
 		},
 	}
-	svc := NewService(repo, reg, fakeGit{}, nil)
+	svc := NewService(repo, reg, &fakeGit{}, nil)
 	now := int64(1000)
 	svc.now = func() time.Time { return time.Unix(now, 0) }
 
@@ -192,6 +215,9 @@ func TestDispatchVerifyRedispatchCompleteAndGuards(t *testing.T) {
 	p1 := svc.LeadPromptPrefix("oc_1", "agy", "sess-agy", "thr-1", true)
 	if !strings.Contains(p1, "<feidex-team-context>") || !strings.Contains(p1, "team_dispatch") {
 		t.Fatalf("unexpected lead prompt prefix: %q", p1)
+	}
+	if !strings.Contains(p1, "严禁信任 Worker 自述") || !strings.Contains(p1, "严禁新建 task_id 绕过限制") {
+		t.Fatalf("lead prompt missing zero-trust or round-limit rules: %q", p1)
 	}
 	if p2 := svc.LeadPromptPrefix("oc_1", "agy", "sess-agy", "thr-1", true); p2 != "" {
 		t.Fatalf("expected cached empty prefix, got %q", p2)
@@ -231,8 +257,8 @@ func TestDispatchVerifyRedispatchCompleteAndGuards(t *testing.T) {
 	if len(reg.callbacks) != 1 {
 		t.Fatalf("callbacks = %d, want 1", len(reg.callbacks))
 	}
-	if !strings.Contains(reg.callbacks[0].PacketText, "M a.go") || !strings.Contains(reg.callbacks[0].PacketText, "outputs/T-1-r1.md") {
-		t.Fatalf("verification packet missing diff/output path:\n%s", reg.callbacks[0].PacketText)
+	if !strings.Contains(reg.callbacks[0].PacketText, "M a.go") || !strings.Contains(reg.callbacks[0].PacketText, "outputs/T-1-r1.md") || !strings.Contains(reg.callbacks[0].PacketText, "+return 2") || !strings.Contains(reg.callbacks[0].PacketText, "严禁轻信 Worker 自述") {
+		t.Fatalf("verification packet missing diff/output path/zero-trust rule:\n%s", reg.callbacks[0].PacketText)
 	}
 	if len(repo.outputs["/data/teams/oc_1/outputs/T-1-r1.md"]) != len(longText) {
 		t.Fatal("full output not saved intact")
@@ -287,7 +313,7 @@ func TestLeadPromptPrefixIncludesCLISocket(t *testing.T) {
 			"agy": {FrontendID: "agy", BotOpenID: "ou_agy", DisplayName: "AGY", Backend: "agy", WorkspaceID: "ws", WorkspaceCwd: "/repo"},
 		},
 	}
-	svc := NewService(repo, reg, fakeGit{}, nil)
+	svc := NewService(repo, reg, &fakeGit{}, nil)
 	svc.SetCLIConfig("/opt/feidex/feidex-linux-amd64", "/var/lib/feidex/team.sock")
 	if _, err := svc.StartTeamByOpenIDs(context.Background(), "oc_cli", "ou_dsh", []string{"ou_agy"}); err != nil {
 		t.Fatal(err)
@@ -295,5 +321,99 @@ func TestLeadPromptPrefixIncludesCLISocket(t *testing.T) {
 	prefix := svc.LeadPromptPrefix("oc_cli", "dsh", "sess-dsh", "thr-dsh", false)
 	if !strings.Contains(prefix, "/opt/feidex/feidex-linux-amd64 team --socket /var/lib/feidex/team.sock --scope ") {
 		t.Fatalf("expected absolute CLI binary and --socket in prefix, got:\n%s", prefix)
+	}
+}
+
+func TestVerificationPacketRoundLimitAndAntiCircumvention(t *testing.T) {
+	repo := newMemRepo()
+	reg := &fakeRegistry{
+		frontends: map[string]FrontendInfo{
+			"agy": {FrontendID: "agy", BotOpenID: "ou_agy", DisplayName: "AGY", Backend: "agy", WorkspaceID: "ws", WorkspaceCwd: "/repo"},
+			"dsh": {FrontendID: "dsh", BotOpenID: "ou_dsh", DisplayName: "DSH", Backend: "dsh", WorkspaceID: "ws", WorkspaceCwd: "/repo"},
+		},
+	}
+	git := &fakeGit{
+		heads: []string{"head-round-1", "head-round-2", "head-round-3"},
+		diff: &GitDiffSummary{
+			IsGit:          true,
+			StatusShort:    "M calc/calc.go",
+			DiffStat:       "calc/calc.go | 5 +++++",
+			InlineDiff:     "diff --git a/calc/calc.go b/calc/calc.go\n+func Sub(a, b int) int { return a - b }",
+			DiffTruncated:  true,
+			DiffTotalLines: 180,
+		},
+	}
+	svc := NewService(repo, reg, git, nil)
+	ctx := context.Background()
+	if _, err := svc.StartTeamByOpenIDs(ctx, "oc_guard", "ou_agy", []string{"ou_dsh"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := svc.Dispatch(ctx, DispatchRequest{
+		ChatID: "oc_guard", CallerFrontendID: "agy", To: "dsh",
+		Title: "add Sub", Instruction: "implement Sub", AcceptanceCriteria: "Sub handles negatives and tests pass",
+		SourceTriggerMessageID: "om_req_1",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Rounds 1 & 2 complete; round 2 preserves BaseGitHead from round 1.
+	svc.ObserveTurnCompleted(ctx, TurnCompletedInput{
+		ChatID: "oc_guard", FrontendID: "dsh", TaskID: "T-1", Round: 1,
+		Status: "completed", FinalText: "r1", NowUnix: 10,
+	})
+	if !strings.Contains(reg.callbacks[0].PacketText, "Title: add Sub") ||
+		!strings.Contains(reg.callbacks[0].PacketText, "Sub handles negatives and tests pass") ||
+		!strings.Contains(reg.callbacks[0].PacketText, "git diff head-round-1 -- <file>") ||
+		!strings.Contains(reg.callbacks[0].PacketText, "180 行") {
+		t.Fatalf("packet missing acceptance/inline-diff/truncation notice:\n%s", reg.callbacks[0].PacketText)
+	}
+	if _, err := svc.Dispatch(ctx, DispatchRequest{
+		ChatID: "oc_guard", CallerFrontendID: "agy", To: "dsh",
+		TaskID: "T-1", Instruction: "fix edge case",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := svc.Status("oc_guard", "agy", "T-1")
+	if err != nil || st.Task.BaseGitHead != "head-round-1" {
+		t.Fatalf("expected BaseGitHead preserved as head-round-1, got %+v err=%v", st.Task, err)
+	}
+	svc.ObserveTurnCompleted(ctx, TurnCompletedInput{
+		ChatID: "oc_guard", FrontendID: "dsh", TaskID: "T-1", Round: 2,
+		Status: "completed", FinalText: "r2", NowUnix: 20,
+	})
+	if _, err := svc.Dispatch(ctx, DispatchRequest{
+		ChatID: "oc_guard", CallerFrontendID: "agy", To: "dsh",
+		TaskID: "T-1", Instruction: "third try",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Round 3 completes with failure -> auto-paused for human intervention & notified immediately.
+	svc.ObserveTurnCompleted(ctx, TurnCompletedInput{
+		ChatID: "oc_guard", FrontendID: "dsh", TaskID: "T-1", Round: 3,
+		Status: "failed", FinalText: "still failing", LastError: "tests failed on negative input", NowUnix: 30,
+	})
+	st, err = svc.Status("oc_guard", "agy", "T-1")
+	if err != nil || st.Task.Status != domainteam.TaskPausedRoundLimit || st.Task.PauseReason != "tests failed on negative input" {
+		t.Fatalf("expected round-3 failure paused with reason, got %+v err=%v", st.Task, err)
+	}
+	if len(reg.roundLimits) != 1 || reg.roundLimits[0] != "T-1" {
+		t.Fatalf("expected round-limit notification on round-3 failure, got %v", reg.roundLimits)
+	}
+	if !strings.Contains(reg.callbacks[2].PacketText, "严禁再次派单或新建 task_id 绕过限制") {
+		t.Fatalf("expected paused round-limit guidance in callback:\n%s", reg.callbacks[2].PacketText)
+	}
+	// Anti-circumvention: new task on same SourceTriggerMessageID is rejected.
+	if _, err := svc.Dispatch(ctx, DispatchRequest{
+		ChatID: "oc_guard", CallerFrontendID: "agy", To: "dsh",
+		Title: "sneaky retry", Instruction: "try again", SourceTriggerMessageID: "om_req_1",
+	}); !errors.Is(err, domainteam.ErrRoundLimitExceeded) {
+		t.Fatalf("expected anti-circumvention ErrRoundLimitExceeded, got %v", err)
+	}
+	// Distinct SourceTriggerMessageID is allowed.
+	if _, err := svc.Dispatch(ctx, DispatchRequest{
+		ChatID: "oc_guard", CallerFrontendID: "agy", To: "dsh",
+		Title: "new human request", Instruction: "separate work", SourceTriggerMessageID: "om_req_2",
+	}); err != nil {
+		t.Fatalf("expected distinct request allowed, got %v", err)
 	}
 }
