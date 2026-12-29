@@ -159,7 +159,11 @@ func (s SubmissionQueueService) StartNextDSHSubmissionWithFailureNoticeEx(sessio
 	a.MarkSubmissionRunningReactions(sub)
 
 	turnCtx, turnCancel := context.WithTimeout(a.context(), 30*time.Second)
-	err = dshClient.StartTurn(turnCtx, sessionKey, sub.ID, dshSessionID, promptText, imagePaths)
+	finalPrompt := promptText
+	if prefix := s.teamPromptPrefix(sessionKey, dshSessionID, sub); prefix != "" {
+		finalPrompt = prefix + "\n\n" + finalPrompt
+	}
+	err = dshClient.StartTurn(turnCtx, sessionKey, sub.ID, dshSessionID, finalPrompt, imagePaths)
 	turnCancel()
 	if err != nil {
 		s.HandleSubmissionStartFailure(sessionKey, dshSessionID, sub, err, notifyFailure)

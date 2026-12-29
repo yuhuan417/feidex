@@ -248,6 +248,8 @@ type SubmissionPortInputs struct {
 	ClearProcessing           func(*domainsubmission.Submission)
 	StartTurn                 func(context.Context, string, string, *domainsubmission.Submission, string, string, string, string, string, string, string) (string, error)
 	StartReview               func(context.Context, string, *domainsubmission.Submission) (string, error)
+	PrepareTeamPrompt         func(sessionKey, threadID string, sub *domainsubmission.Submission) string
+	ResetFreshSession         func(sessionKey string)
 }
 
 func SubmissionPorts(inputs SubmissionPortInputs) appsubmission.Dependencies {
@@ -359,7 +361,31 @@ func SubmissionPorts(inputs SubmissionPortInputs) appsubmission.Dependencies {
 		BotProfile: func() *state.BotProfile {
 			return stateStore.BotProfile()
 		},
-		ModelSettings: inputs.ModelSettings,
+		ModelSettings:     inputs.ModelSettings,
+		PrepareTeamPrompt: inputs.PrepareTeamPrompt,
+		ResetFreshSession: func(sessionKey string) {
+			if inputs.ResetFreshSession != nil {
+				inputs.ResetFreshSession(sessionKey)
+				return
+			}
+			resetRuntimeSessionForFreshStart(runtime, sessionKey)
+		},
+	}
+}
+
+func resetRuntimeSessionForFreshStart(rt runtimeView, sessionKey string) {
+	sessionKey = strings.TrimSpace(sessionKey)
+	if sessionKey == "" {
+		return
+	}
+	if core, ok := rt.currentAGYCore().(interface{ ResetSession(string) error }); ok && core != nil {
+		_ = core.ResetSession(sessionKey)
+	}
+	if core, ok := rt.currentClaudeCore().(interface{ ResetSession(string) error }); ok && core != nil {
+		_ = core.ResetSession(sessionKey)
+	}
+	if core, ok := rt.currentDSHCore().(interface{ ResetSession(string) error }); ok && core != nil {
+		_ = core.ResetSession(sessionKey)
 	}
 }
 

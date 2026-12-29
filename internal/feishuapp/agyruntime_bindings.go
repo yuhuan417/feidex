@@ -10,6 +10,7 @@ import (
 	appapproval "feidex/internal/adapter/feishu/approval"
 	"feidex/internal/adapter/feishu/claudesupport"
 	appdebugviewcmd "feidex/internal/adapter/feishu/debugviewcmd"
+	"feidex/internal/adapter/feishu/mcpbridge"
 	apppendingforms "feidex/internal/adapter/feishu/pendingforms"
 	"feidex/internal/adapter/feishu/turnitem"
 	appturnstream "feidex/internal/adapter/feishu/turnstream"
@@ -49,6 +50,7 @@ type AGYRuntimePortInputs struct {
 	Usage                 appdebugviewcmd.UsageService
 	ConversationQuery     applicationconversation.Query
 	Conversations         *applicationconversation.Service
+	MCP                   *feidexMCPService
 	AsyncRunner           func(func())
 	ClientFactory         func(context.Context, agyrpc.ClientOptions) (*agyrpc.Client, error)
 }
@@ -169,6 +171,9 @@ func AGYRuntimePorts(inputs AGYRuntimePortInputs) agyruntime.Deps {
 			},
 			LookupSubmission: func(submissionID string) *domainsubmission.Submission {
 				return stateStore.Submission(submissionID)
+			},
+			PrepareMCPServers: func(sessionKey string) []any {
+				return mcpbridge.PrepareAGYMCPServers(currentMCPPublicationFor(runtimeOwner, inputs.MCP), sessionKey)
 			},
 		},
 	}

@@ -23,7 +23,7 @@ type cardActionDispatcher struct {
 	inner appcardaction.Service
 }
 
-func CardActionPorts(normalizeSessionKey func(string) string, blockedReason func(string) string, workspaceActions WorkspaceCardActionInputs, workspaceDeleteActions workspacecmd.WorkspaceDeleteActions, historyService history.Service, serverRequests *serverrequest.Service, claudeSupport *claudesupport.Service, reviewCommands appreviewcmd.ReviewFormService, maintenanceActions MaintenanceCardActionInputs, systemActions SystemCardActionInputs, menuActions MenuCoreCardActionInputs, bindingActions BindingCardActionInputs, toolsActions ToolsCardActionInputs, threadForkActions ThreadForkCardActionInputs, reviewActions ReviewCardActionInputs, planActions PlanCardActionInputs, goalActions GoalCardActionInputs, compactActions CompactCardActionInputs, modelActions ModelCardActionInputs, pathPicker PathPickerActionInputs, threadMenu *threadmenu.Service, planMode planmode.Dependencies, asyncInputs AsyncUserInputActionInputs, pendingCancel PendingFormCancelActionInputs) appcardaction.Dependencies {
+func CardActionPorts(normalizeSessionKey func(string) string, blockedReason func(string) string, workspaceActions WorkspaceCardActionInputs, workspaceDeleteActions workspacecmd.WorkspaceDeleteActions, historyService history.Service, serverRequests *serverrequest.Service, claudeSupport *claudesupport.Service, reviewCommands appreviewcmd.ReviewFormService, maintenanceActions MaintenanceCardActionInputs, systemActions SystemCardActionInputs, menuActions MenuCoreCardActionInputs, bindingActions BindingCardActionInputs, toolsActions ToolsCardActionInputs, threadForkActions ThreadForkCardActionInputs, reviewActions ReviewCardActionInputs, planActions PlanCardActionInputs, goalActions GoalCardActionInputs, compactActions CompactCardActionInputs, modelActions ModelCardActionInputs, pathPicker PathPickerActionInputs, threadMenu *threadmenu.Service, planMode planmode.Dependencies, asyncInputs AsyncUserInputActionInputs, pendingCancel PendingFormCancelActionInputs, teamActions TeamCardActionInputs) appcardaction.Dependencies {
 	portHandlers := mergeCardActionPortHandlerSets(
 		workspaceCardActionHandlers(workspaceActions),
 		maintenanceCardActionHandlers(maintenanceActions),
@@ -48,6 +48,7 @@ func CardActionPorts(normalizeSessionKey func(string) string, blockedReason func
 		threadMenuPortCardActionHandlers(threadMenu),
 		asyncUserInputPortCardActionHandlers(asyncInputs),
 		pendingFormCancelPortCardActionHandlers(pendingCancel),
+		teamCardActionHandlers(teamActions),
 	)
 	bound := bindCardActionPortHandlers(portHandlers)
 	return appcardaction.Dependencies{

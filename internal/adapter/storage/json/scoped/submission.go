@@ -66,6 +66,15 @@ func (s *Store) QueueSubmission(sessionKey, submissionID string) error {
 	return s.stateStore().QueueSubmission(strings.TrimSpace(sessionKey), strings.TrimSpace(submissionID))
 }
 
+// QueueSubmissionPriority inserts a high-priority team_approval submission
+// ahead of queued callbacks and ordinary inputs while keeping team approvals FIFO.
+func (s *Store) QueueSubmissionPriority(sessionKey, submissionID string) error {
+	if s == nil || s.stateStore() == nil {
+		return nil
+	}
+	return s.stateStore().QueueSubmissionPriority(strings.TrimSpace(sessionKey), strings.TrimSpace(submissionID))
+}
+
 // DequeueSubmission pops the next queued submission.
 func (s *Store) DequeueSubmission(sessionKey string) (string, error) {
 	if s == nil || s.stateStore() == nil {

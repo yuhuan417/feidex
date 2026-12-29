@@ -9,6 +9,9 @@ type GroupDeliveryInput struct {
 }
 
 func DeliverGroupMessage(input GroupDeliveryInput) bool {
+	if input.TeamStartForOther {
+		return false
+	}
 	_, assignment := ParseGroupPrimaryAssignment(input.Text, input.MentionedOpenIDs)
 	if !input.MentionAll && (ParsePrimaryOnCommand(input.Text) || ParseEmptyBotMention(input.Text)) {
 		return assignment
@@ -33,18 +36,22 @@ func MentionsSelf(self string, mentioned []string, fallback bool) bool {
 // decide whether a group message belongs to this frontend. The caller resolves
 // frontend-scoped state such as primary assignment and local message links.
 type GroupMessageInput struct {
-	MentionAll      bool
-	MentionedSelf   bool
-	MentionedAny    bool
-	InReplyChain    bool
-	HasLocalLink    bool
-	IsPrimary       bool
-	HasPrimaryState bool
+	MentionAll        bool
+	MentionedSelf     bool
+	MentionedAny      bool
+	InReplyChain      bool
+	HasLocalLink      bool
+	IsPrimary         bool
+	HasPrimaryState   bool
+	TeamStartForOther bool
 }
 
 // AcceptGroupMessage applies the group delivery policy after transport and
 // storage details have been resolved by the adapter/application boundary.
 func AcceptGroupMessage(input GroupMessageInput) bool {
+	if input.TeamStartForOther {
+		return false
+	}
 	if input.MentionAll {
 		return true
 	}

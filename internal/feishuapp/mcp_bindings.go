@@ -43,6 +43,7 @@ type MCPPortInputs struct {
 	StateProvider    mcpbridge.StateProvider
 	TurnItems        *turnitem.Tracker
 	SubmissionLookup appsubmission.SubmissionLookupService
+	TeamTools        mcpbridge.TeamToolProvider
 }
 
 func MCPPorts(inputs MCPPortInputs) mcpbridge.Dependencies {
@@ -69,6 +70,7 @@ func MCPPorts(inputs MCPPortInputs) mcpbridge.Dependencies {
 			return findSubmissionByTurn(inputs.SubmissionLookup, threadID, turnID)
 		},
 		ReplyInThreadForSubmissionFn: replyInThreadForSubmission,
+		TeamTools:                    inputs.TeamTools,
 	}
 }
 

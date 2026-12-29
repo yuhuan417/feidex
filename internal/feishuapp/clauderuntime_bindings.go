@@ -179,10 +179,18 @@ func ClaudeRuntimePorts(inputs ClaudeRuntimePortInputs) appclauderuntime.Deps {
 				return outputSegments.Update(ctx, threadID, turnID, body, reuseMessageID)
 			},
 			FinalizeOutputSegment: func(ctx context.Context, threadID, turnID, body string) bool {
-				return outputSegments.Finalize(ctx, threadID, turnID, body)
+				ok := outputSegments.Finalize(ctx, threadID, turnID, body)
+				if ok && turnPresentation != nil {
+					turnPresentation.RecordDeliveredFinalText(turnID, body)
+				}
+				return ok
 			},
 			SendFinalMessages: func(ctx context.Context, sub *domainsubmission.Submission, text string, footerLines []string, inThread bool, reuseMessageIDs []string) []appdelivery.SentReplyChunk {
-				return sendFinalMessagesWithFooterAndReuse(cards.replyChunks, ctx, sub, text, footerLines, inThread, reuseMessageIDs)
+				results := sendFinalMessagesWithFooterAndReuse(cards.replyChunks, ctx, sub, text, footerLines, inThread, reuseMessageIDs)
+				if len(results) > 0 && sub != nil && turnPresentation != nil {
+					turnPresentation.RecordDeliveredFinalText(sub.TurnID, text)
+				}
+				return results
 			},
 			ReplyInThread: func(sub *domainsubmission.Submission) bool {
 				return replyInThreadForSubmission(sub)

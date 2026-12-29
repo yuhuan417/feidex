@@ -1,5 +1,12 @@
 package application
 
+type Mention struct {
+	Key     string
+	OpenID  string
+	UnionID string
+	Name    string
+}
+
 type InboundMessage struct {
 	SessionKey             string
 	MessageID              string
@@ -15,6 +22,7 @@ type InboundMessage struct {
 	Attachments            []Attachment
 	MergeForwardMessageIDs []string
 	ExpandedMergeForward   bool
+	Mentions               []Mention
 	MentionedOpenIDs       []string
 	MentionedAny           bool
 	MentionedSelf          bool

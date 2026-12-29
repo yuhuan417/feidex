@@ -69,8 +69,12 @@ func (s *Service) CompleteUserInputAnswer(action *feishu.CardAction) (*callback.
 func (s *Service) completeUserInputQuickAnswer(action *feishu.CardAction, pending *state.PendingRequest, payload ToolUserInputPayload, questionID, answer string) (*callback.CardActionTriggerResponse, error) {
 	requestID := strings.TrimSpace(pending.ID)
 	adapter := s.AdapterForPending(pending)
+	if !s.claimPendingReply(pending.ID) {
+		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "warning", Content: "请求已被处理或正在处理中"}}, nil
+	}
 	selectionSummary, err := adapter.ReplyQuickUserInput(pending, payload, questionID, answer)
 	if err != nil {
+		s.releasePendingReply(pending.ID)
 		if IsUIWarningError(err) {
 			return &callback.CardActionTriggerResponse{
 				Toast: &callback.Toast{Type: "warning", Content: err.Error()},
@@ -98,8 +102,12 @@ func (s *Service) completeUserInputFormSubmit(action *feishu.CardAction, pending
 	drafts := pendingforms.ToolUserInputDraftsFromCardAction(payload, action)
 	selections := pendingforms.ToolUserInputSelectionsFromDrafts(payload, drafts)
 	adapter := s.AdapterForPending(pending)
+	if !s.claimPendingReply(pending.ID) {
+		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "warning", Content: "请求已被处理或正在处理中"}}, nil
+	}
 	summary, err := adapter.ReplyFormUserInput(pending, payload, selections)
 	if err != nil {
+		s.releasePendingReply(pending.ID)
 		if IsUIWarningError(err) {
 			return &callback.CardActionTriggerResponse{
 				Toast: &callback.Toast{Type: "warning", Content: err.Error()},

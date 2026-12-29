@@ -18,7 +18,7 @@ func IsServerResolvedPendingKind(kind string) bool {
 
 func IsPendingRequestOpen(status string) bool {
 	switch strings.TrimSpace(status) {
-	case "pending", "replied":
+	case "pending", "replying", "replied":
 		return true
 	default:
 		return false

@@ -117,7 +117,7 @@ func TestMigratedLocalFormsUseInteractionOwner(t *testing.T) {
 
 func TestNewBusinessOwnersRemainProtocolIndependent(t *testing.T) {
 	root := repositoryRoot(t)
-	for _, path := range []string{"internal/application/backendfailure", "internal/application/backendselection", "internal/application/plan", "internal/application/review", "internal/application/goal", "internal/application/inbound", "internal/application/interaction", "internal/application/workspace"} {
+	for _, path := range []string{"internal/application/backendfailure", "internal/application/backendselection", "internal/application/plan", "internal/application/review", "internal/application/goal", "internal/application/inbound", "internal/application/interaction", "internal/application/workspace", "internal/application/team"} {
 		violations, err := importsUnder(root, path, []string{modulePath + "/internal/adapter", modulePath + "/internal/feishu", modulePath + "/internal/feishuapp", modulePath + "/internal/codexrpc", modulePath + "/internal/dshrpc", modulePath + "/internal/agyrpc", modulePath + "/internal/runtime", modulePath + "/internal/state"})
 		if err != nil {
 			t.Fatal(err)

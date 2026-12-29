@@ -30,6 +30,8 @@ type Service struct {
 	AdapterForPending func(pending *state.PendingRequest) BackendAdapter
 
 	// Root service delegation
+	ClaimPendingReply    func(requestID string) bool
+	ReleasePendingReply  func(requestID string)
 	FinalizePendingReply func(pending *state.PendingRequest) *state.PendingRequest
 	FindSubmissionByTurn func(threadID, turnID string) (string, *domainsubmission.Submission)
 	DeliverPendingCard   func(sub *domainsubmission.Submission, card map[string]any, delivery PendingCardDelivery) error
@@ -41,6 +43,20 @@ type Service struct {
 	// Constants
 	BackendCodex  string
 	BackendClaude string
+}
+
+func (s *Service) claimPendingReply(requestID string) bool {
+	if s == nil || s.ClaimPendingReply == nil {
+		return true
+	}
+	return s.ClaimPendingReply(requestID)
+}
+
+func (s *Service) releasePendingReply(requestID string) {
+	if s == nil || s.ReleasePendingReply == nil {
+		return
+	}
+	s.ReleasePendingReply(requestID)
 }
 
 type BackendAdapter = interactionapp.BackendReply

@@ -21,12 +21,12 @@ type CommandFeatureInputs struct {
 	Menu, Backend, Primary, Review, Quiet, Plan, Compact, Download CommandHandler
 	History, Skills, Usage, Interrupt, Fork, New, Thread, Session  CommandHandler
 	Threads, Workspace, Model, Effort, Fast, Debug, Status, Help   CommandHandler
-	Codex, Claude, DSH, AGY, Upgrade                               CommandHandler
+	Codex, Claude, DSH, AGY, Upgrade, Team                         CommandHandler
 	Goal                                                           CommandRawHandler
 
 	MenuRoot, MenuTools, MenuGroupModel, MenuGroupSystem                 MenuNodeRenderer
 	MenuGroupBackend, MenuCurrentBot, MenuCurrentWorkspace               MenuNodeRenderer
-	MenuThread, MenuWorkspace, MenuReview, MenuSkills                    MenuNodeRenderer
+	MenuThread, MenuWorkspace, MenuReview, MenuSkills, MenuTeam          MenuNodeRenderer
 	MenuDebugLogs, MenuCodexUpgrade, MenuClaudeUpgrade, MenuDSH, MenuAGY MenuNodeRenderer
 	MenuDSHUpgrade, MenuAGYUpgrade                                       MenuNodeRenderer
 }
@@ -43,6 +43,7 @@ func BuildFeatureRegistryInputs(inputs CommandFeatureInputs) FeatureRegistryInpu
 			"model": inputs.Model, "effort": inputs.Effort, "fast": inputs.Fast,
 			"debug": inputs.Debug, "status": inputs.Status, "help": inputs.Help,
 			"codex": inputs.Codex, "claude": inputs.Claude, "dsh": inputs.DSH, "agy": inputs.AGY, "upgrade": inputs.Upgrade,
+			"team": inputs.Team,
 		},
 		RawCommands: map[string]CommandRawHandler{"goal": inputs.Goal},
 		Renderers: map[string]MenuNodeRenderer{
@@ -51,7 +52,7 @@ func BuildFeatureRegistryInputs(inputs CommandFeatureInputs) FeatureRegistryInpu
 			"menu.group.backend": inputs.MenuGroupBackend, "menu.current_bot": inputs.MenuCurrentBot,
 			"menu.current_workspace": inputs.MenuCurrentWorkspace, "menu.thread": inputs.MenuThread,
 			"menu.workspace": inputs.MenuWorkspace, "menu.review": inputs.MenuReview,
-			"menu.skills": inputs.MenuSkills, "menu.debug.logs": inputs.MenuDebugLogs,
+			"menu.skills": inputs.MenuSkills, "menu.team": inputs.MenuTeam, "menu.debug.logs": inputs.MenuDebugLogs,
 			"menu.codex_upgrade": inputs.MenuCodexUpgrade, "menu.claude_upgrade": inputs.MenuClaudeUpgrade,
 			"menu.dsh_status": inputs.MenuDSH, "menu.dsh_upgrade": inputs.MenuDSHUpgrade,
 			"menu.agy_status": inputs.MenuAGY, "menu.agy_upgrade": inputs.MenuAGYUpgrade,

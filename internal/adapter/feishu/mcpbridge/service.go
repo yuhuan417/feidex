@@ -1,6 +1,7 @@
 package mcpbridge
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -59,6 +60,18 @@ type StartedTurnItem struct {
 	Raw      map[string]any
 }
 
+// ToolDefinition describes an MCP tool exposed by the bridge.
+type ToolDefinition = toolDefinition
+
+// ToolError represents a structured MCP tool failure.
+type ToolError = toolError
+
+// TeamToolProvider supplies dynamic Agent Team tools scoped by session key.
+type TeamToolProvider interface {
+	ToolsForSession(sessionKey string) []ToolDefinition
+	CallTool(ctx context.Context, sessionKey, toolName string, arguments map[string]any) (any, *ToolError)
+}
+
 // Dependencies is the explicit MCP capability set assembled by the runtime
 // composition root.
 type Dependencies struct {
@@ -67,6 +80,7 @@ type Dependencies struct {
 	StartedTurnItemsFn           func() []StartedTurnItem
 	FindSubmissionByTurnFn       func(string, string) (string, *domainsubmission.Submission)
 	ReplyInThreadForSubmissionFn func(*domainsubmission.Submission) bool
+	TeamTools                    TeamToolProvider
 }
 
 func (d Dependencies) Attachments() AttachmentSender { return d.AttachmentSender }
@@ -238,7 +252,8 @@ func (s *Service) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Mcp-Protocol-Version", Protocol)
 	w.Header().Set("Mcp-Session-Id", sessionID)
 
-	switch strings.TrimSpace(req.Method) {
+	method := strings.TrimSpace(req.Method)
+	switch method {
 	case "initialize":
 		writeMCPJSONResult(w, req.ID, map[string]any{
 			"protocolVersion": Protocol,
@@ -250,11 +265,16 @@ func (s *Service) serveHTTP(w http.ResponseWriter, r *http.Request) {
 				"version": "dev",
 			},
 		})
-	case "notifications/initialized":
-		w.WriteHeader(http.StatusAccepted)
 	case "tools/list":
+		tools := toolDefinitions()
+		if s.app.TeamTools != nil {
+			sessionKey := strings.TrimSpace(r.URL.Query().Get(SessionKeyName))
+			if extra := s.app.TeamTools.ToolsForSession(sessionKey); len(extra) > 0 {
+				tools = append(tools, extra...)
+			}
+		}
 		writeMCPJSONResult(w, req.ID, map[string]any{
-			"tools": toolDefinitions(),
+			"tools": tools,
 		})
 	case "tools/call":
 		result, callErr := s.handleToolsCall(req.Params, strings.TrimSpace(r.URL.Query().Get(SessionKeyName)))
@@ -279,8 +299,17 @@ func (s *Service) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeMCPJSONResult(w, req.ID, result)
 	default:
+		if strings.HasPrefix(method, "notifications/") || isJSONRPCNotification(req.ID) {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
 		writeMCPJSONError(w, req.ID, -32601, "method not found")
 	}
+}
+
+func isJSONRPCNotification(id json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(id)
+	return len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null"))
 }
 
 type toolError struct {
@@ -303,6 +332,30 @@ func (s *Service) handleToolsCall(raw json.RawMessage, sessionKey string) (map[s
 	}
 	if params.Arguments == nil {
 		params.Arguments = map[string]any{}
+	}
+	if strings.HasPrefix(toolName, "team_") && s.app.TeamTools != nil {
+		resolvedKey := strings.TrimSpace(sessionKey)
+		if resolvedKey == "" {
+			if ctx := s.resolveToolContext(toolName, params.Arguments, ""); ctx != nil {
+				resolvedKey = strings.TrimSpace(ctx.SessionKey)
+			} else if active := s.resolveOnlyActiveToolContext(); active != nil {
+				resolvedKey = strings.TrimSpace(active.SessionKey)
+			}
+		}
+		if resolvedKey == "" {
+			return nil, &toolError{Code: "tool_context_not_found", Message: "could not resolve an active Feishu conversation for this team tool call", Retryable: true}
+		}
+		result, callErr := s.app.TeamTools.CallTool(context.Background(), resolvedKey, toolName, params.Arguments)
+		if callErr != nil {
+			return nil, callErr
+		}
+		return map[string]any{
+			"content": []map[string]any{{
+				"type": "text",
+				"text": marshalMCPToolPayload(result),
+			}},
+			"structuredContent": result,
+		}, nil
 	}
 	ctx := s.resolveToolContext(toolName, params.Arguments, sessionKey)
 	if ctx == nil || ctx.Submission == nil {
@@ -638,6 +691,29 @@ func PrepareClaudeConfig(dataDir string, pub Publication, sessionKey string) (st
 		_ = os.Remove(path)
 	}
 	return path, []string{BearerEnvName + "=" + strings.TrimSpace(pub.Token)}, cleanup, nil
+}
+
+func PrepareAGYMCPServers(pub Publication, sessionKey string) []any {
+	if strings.TrimSpace(pub.URL) == "" || strings.TrimSpace(pub.Token) == "" {
+		return nil
+	}
+	configURL, err := appendQueryParam(pub.URL, SessionKeyName, sessionKey)
+	if err != nil {
+		return nil
+	}
+	return []any{
+		map[string]any{
+			"type": "http",
+			"name": ServerID,
+			"url":  configURL,
+			"headers": []map[string]string{
+				{
+					"name":  "Authorization",
+					"value": "Bearer " + strings.TrimSpace(pub.Token),
+				},
+			},
+		},
+	}
 }
 
 func appendQueryParam(rawURL, key, value string) (string, error) {

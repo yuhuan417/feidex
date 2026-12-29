@@ -24,8 +24,12 @@ func (s *Service) CompletePendingFormCancel(action *feishu.CardAction) (*callbac
 		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "warning", Content: "你没有权限处理这个请求"}}, nil
 	}
 	adapter := s.AdapterForPending(pending)
+	if !s.claimPendingReply(pending.ID) {
+		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "warning", Content: "请求已被处理或正在处理中"}}, nil
+	}
 	replyErr := adapter.CancelPending(pending)
 	if replyErr != nil {
+		s.releasePendingReply(pending.ID)
 		slog.Error("pending form cancel reply failed",
 			"backend", adapter.Kind(),
 			"request_id", requestID,

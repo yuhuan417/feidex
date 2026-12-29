@@ -128,8 +128,12 @@ func (s *Service) CompleteElicitationURLAction(action *feishu.CardAction, action
 		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "warning", Content: "你没有权限处理这个请求"}}, nil
 	}
 	adapter := s.AdapterForPending(pending)
+	if !s.claimPendingReply(pending.ID) {
+		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "warning", Content: "请求已被处理或正在处理中"}}, nil
+	}
 	decision, err := adapter.ReplyElicitationURL(pending, actionName)
 	if err != nil {
+		s.releasePendingReply(pending.ID)
 		slog.Error("elicitation url reply failed",
 			"backend", adapter.Kind(),
 			"request_id", requestID,
@@ -155,8 +159,12 @@ func (s *Service) CompleteElicitationFormText(msg *feishu.InboundMessage, pendin
 		return err
 	}
 	adapter := s.AdapterForPending(pending)
+	if !s.claimPendingReply(pending.ID) {
+		return nil
+	}
 	summary, err := adapter.ReplyElicitationForm(pending, payload, msg.Text)
 	if err != nil {
+		s.releasePendingReply(pending.ID)
 		return err
 	}
 	_ = s.FinalizePendingReply(pending)
@@ -209,7 +217,11 @@ func (s *Service) completeElicitationDirectAction(action *feishu.CardAction, pen
 	adapter := s.AdapterForPending(pending)
 	switch strings.TrimSpace(decision) {
 	case "accept":
+		if !s.claimPendingReply(pending.ID) {
+			return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "warning", Content: "请求已被处理或正在处理中"}}, nil
+		}
 		if err := adapter.ReplyElicitationContent(pending, map[string]any{}); err != nil {
+			s.releasePendingReply(pending.ID)
 			slog.Error("elicitation confirm accept failed",
 				"backend", adapter.Kind(),
 				"request_id", strings.TrimSpace(pending.ID),
@@ -226,7 +238,11 @@ func (s *Service) completeElicitationDirectAction(action *feishu.CardAction, pen
 			Card:  rawCard(s.renderElicitationDecisionResultCard(pending, payload, "已允许", "表单已提交", "green")),
 		}, nil
 	case "decline":
+		if !s.claimPendingReply(pending.ID) {
+			return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "warning", Content: "请求已被处理或正在处理中"}}, nil
+		}
 		if err := adapter.ReplyElicitationAction(pending, "decline"); err != nil {
+			s.releasePendingReply(pending.ID)
 			slog.Error("elicitation confirm decline failed",
 				"backend", adapter.Kind(),
 				"request_id", strings.TrimSpace(pending.ID),
@@ -280,7 +296,11 @@ func (s *Service) completeElicitationQuickAnswer(action *feishu.CardAction, pend
 		}
 	}
 	adapter := s.AdapterForPending(pending)
+	if !s.claimPendingReply(pending.ID) {
+		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "warning", Content: "请求已被处理或正在处理中"}}, nil
+	}
 	if err := adapter.ReplyElicitationContent(pending, content); err != nil {
+		s.releasePendingReply(pending.ID)
 		slog.Error("elicitation quick reply failed",
 			"backend", adapter.Kind(),
 			"request_id", strings.TrimSpace(pending.ID),
@@ -310,7 +330,11 @@ func (s *Service) completeElicitationFormSubmit(action *feishu.CardAction, pendi
 		}, nil
 	}
 	adapter := s.AdapterForPending(pending)
+	if !s.claimPendingReply(pending.ID) {
+		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "warning", Content: "请求已被处理或正在处理中"}}, nil
+	}
 	if err := adapter.ReplyElicitationContent(pending, content); err != nil {
+		s.releasePendingReply(pending.ID)
 		slog.Error("elicitation form reply failed",
 			"backend", adapter.Kind(),
 			"request_id", requestID,
@@ -359,8 +383,12 @@ func (s *Service) CompleteToolUserInputText(msg *feishu.InboundMessage, pending 
 		return err
 	}
 	adapter := s.AdapterForPending(pending)
+	if !s.claimPendingReply(pending.ID) {
+		return nil
+	}
 	summary, err := adapter.ReplyTextUserInput(pending, payload, msg.Text)
 	if err != nil {
+		s.releasePendingReply(pending.ID)
 		return err
 	}
 	_ = s.FinalizePendingReply(pending)

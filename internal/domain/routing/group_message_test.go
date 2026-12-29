@@ -38,3 +38,39 @@ func TestProbeGroupPrimary(t *testing.T) {
 		t.Fatal("mentioning another target should not probe")
 	}
 }
+
+func TestParseTeamStartCommandAndRouting(t *testing.T) {
+	leadID, ok := ParseTeamStartCommand("/team start @AGY @DSH", []string{"ou_agy", "ou_dsh"})
+	if !ok || leadID != "ou_agy" {
+		t.Fatalf("ParseTeamStartCommand() = (%q, %v), want (ou_agy, true)", leadID, ok)
+	}
+	if _, ok := ParseTeamStartCommand("@AGY /team start @DSH", []string{"ou_agy", "ou_dsh"}); !ok {
+		t.Fatal("expected mention-prefixed /team start to match")
+	}
+	if _, ok := ParseTeamStartCommand("/team start @AGY", []string{"ou_agy"}); ok {
+		t.Fatal("single-mention /team start should not trigger multi-mention lead election")
+	}
+	for _, cmd := range []string{"/team add @DSH", "/team remove @DSH", "/team role @DSH worker"} {
+		target, ok := ParseTeamStartCommand(cmd, []string{"ou_agy", "ou_dsh"})
+		if !ok || target != "ou_agy" {
+			t.Fatalf("ParseTeamStartCommand(%q) = (%q, %v), want (ou_agy, true)", cmd, target, ok)
+		}
+	}
+	if _, ok := ParseTeamStartCommand("/team status @AGY @DSH", []string{"ou_agy", "ou_dsh"}); ok {
+		t.Fatal("/team status should not match multi-mention team mutator routing")
+	}
+
+	other := GroupDeliveryInput{
+		GroupMessageInput: GroupMessageInput{MentionedSelf: true, MentionedAny: true, IsPrimary: true, TeamStartForOther: true},
+		Text:              "/team start @AGY @DSH",
+		MentionedOpenIDs:  []string{"ou_agy", "ou_dsh"},
+	}
+	if DeliverGroupMessage(other) || AcceptGroupMessage(other.GroupMessageInput) {
+		t.Fatal("non-lead frontend must drop multi-mention /team start")
+	}
+	lead := other
+	lead.TeamStartForOther = false
+	if !DeliverGroupMessage(lead) || !AcceptGroupMessage(lead.GroupMessageInput) {
+		t.Fatal("lead frontend must accept multi-mention /team start")
+	}
+}

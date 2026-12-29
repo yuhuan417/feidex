@@ -115,6 +115,11 @@ type Dependencies struct {
 	Continuations   ContinuationProvider
 	Delivery        FinalDeliveryProvider
 	Diagnostics     DiagnosticsProvider
+	Team            TeamObserver
+}
+
+type TeamObserver interface {
+	ObserveTurnCompleted(sessionKey string, sub *domainsubmission.Submission, status string, flush TurnStreamFlushResult, autoRetrySuppressed bool)
 }
 
 type QueueProvider interface {
@@ -605,6 +610,14 @@ func (w Service) FinishTurn(threadID, turnID, status string) {
 				w.deps.Queue.StartNextSubmissionAsync(nextSessionKey, "finishTurn")
 			})
 		}
+	}
+	if w.deps.Team != nil {
+		w.deps.Team.ObserveTurnCompleted(sessionKey, sub, func() string {
+			if sub == nil {
+				return status
+			}
+			return sub.Status
+		}(), flush, suppressTerminalCard)
 	}
 	w.deps.Cleanup.CleanupSubmissionRuntimeState(sub)
 }

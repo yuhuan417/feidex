@@ -46,14 +46,22 @@ type interactionExpiryPresentation struct {
 	state    *appstate.Store
 	frontend identity.FrontendID
 	effects  frontendruntime.EffectRunner
+	onClosed func(id, reason string)
 }
 
-func InteractionExpiryPresentation(feishu FeishuClient, state *appstate.Store, frontend identity.FrontendID, effects frontendruntime.EffectRunner) interface {
+func InteractionExpiryPresentation(feishu FeishuClient, state *appstate.Store, frontend identity.FrontendID, effects frontendruntime.EffectRunner, onClosed ...func(id, reason string)) interface {
 	ExpiredInteraction(*domaininteraction.PendingRequest, string)
 } {
-	return interactionExpiryPresentation{feishu: feishu, state: state, frontend: frontend, effects: effects}
+	var closed func(id, reason string)
+	if len(onClosed) > 0 {
+		closed = onClosed[0]
+	}
+	return interactionExpiryPresentation{feishu: feishu, state: state, frontend: frontend, effects: effects, onClosed: closed}
 }
 func (p interactionExpiryPresentation) ExpiredInteraction(pending *domaininteraction.PendingRequest, reason string) {
+	if p.onClosed != nil && pending != nil {
+		p.onClosed(pending.ID, reason)
+	}
 	body := claudeInteractionExpiredBody(reason)
 	messageID := strings.TrimSpace(pending.FeishuMsgID)
 	if messageID == "" || p.feishu == nil {

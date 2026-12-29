@@ -309,3 +309,40 @@ func TestFeidexMCPFallbackWithoutSessionKeyFailsClosedWhenMultipleActiveSubmissi
 		t.Fatalf("replyLocalAttachmentCalls = %v, want none", got)
 	}
 }
+
+func TestFeidexMCPAcceptsNotificationsAndRejectsUnknownRequests(t *testing.T) {
+	a, _, _ := newTestApp(t)
+	svc, err := buildMCPForTest(a)
+	if err != nil {
+		t.Fatalf("BuildMCP() error = %v", err)
+	}
+	for _, body := range []string{
+		`{"jsonrpc":"2.0","method":"notifications/roots/list_changed","params":{}}`,
+		`{"jsonrpc":"2.0","id":null,"method":"notifications/roots/list_changed","params":{}}`,
+		`{"jsonrpc":"2.0","id":null,"method":"notifications/initialized","params":{}}`,
+	} {
+		rec := performMCPHTTPRequest(t, svc.handler, svc.token, "", body)
+		if rec.Code != http.StatusAccepted {
+			t.Fatalf("notification %s code = %d, want %d (body=%s)", body, rec.Code, http.StatusAccepted, rec.Body.String())
+		}
+		if strings.TrimSpace(rec.Body.String()) != "" {
+			t.Fatalf("notification %s returned unexpected body: %q", body, rec.Body.String())
+		}
+	}
+
+	rec := performMCPHTTPRequest(t, svc.handler, svc.token, "", `{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("server/discover code = %d, want %d (body=%s)", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	var payload struct {
+		Error *struct {
+			Code int `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("unmarshal server/discover response: %v (body=%s)", err, rec.Body.String())
+	}
+	if payload.Error == nil || payload.Error.Code != -32601 {
+		t.Fatalf("server/discover error = %+v, want code -32601 (body=%s)", payload.Error, rec.Body.String())
+	}
+}

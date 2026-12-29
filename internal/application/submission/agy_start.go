@@ -159,7 +159,11 @@ func (s SubmissionQueueService) StartNextAGYSubmissionWithFailureNoticeEx(sessio
 	a.MarkSubmissionRunningReactions(sub)
 
 	turnCtx, turnCancel := context.WithTimeout(a.context(), 30*time.Second)
-	err = agyClient.StartTurn(turnCtx, sessionKey, agySessionID, turnID, promptText, imagePaths)
+	finalPrompt := promptText
+	if prefix := s.teamPromptPrefix(sessionKey, agySessionID, sub); prefix != "" {
+		finalPrompt = prefix + "\n\n" + finalPrompt
+	}
+	err = agyClient.StartTurn(turnCtx, sessionKey, agySessionID, turnID, finalPrompt, imagePaths)
 	turnCancel()
 	if err != nil {
 		s.HandleSubmissionStartFailure(sessionKey, agySessionID, sub, err, notifyFailure)

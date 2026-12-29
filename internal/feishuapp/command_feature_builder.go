@@ -60,6 +60,7 @@ type CommandFeatureDependencies struct {
 	AGYStatus                  AGYStatusService
 	UpgradePresentation        upgradeRenderService
 	Upgrades                   appupgradecmd.UpgradeService
+	Team                       *TeamService
 	State                      *appstate.Store
 	Config                     *config.Config
 	ConfiguredBackend          func() string
@@ -177,6 +178,12 @@ func BuildCommandFeatureInputs(inputs CommandFeatureDependencies) CommandFeature
 			return inputs.AGYStatus.CommandAGY(msg, args)
 		},
 		Upgrade: inputs.Upgrades.CommandUpgrade,
+		Team: func(msg *feishu.InboundMessage, args []string) error {
+			if inputs.Team == nil {
+				return fmt.Errorf("团队服务未就绪")
+			}
+			return inputs.Team.CommandTeam(msg, args)
+		},
 		MenuRoot: func(sessionKey string) (map[string]any, bool) {
 			return renderCommandMenuCardData(inputs.ConfiguredBackend(), title(sessionKey, "主菜单"), inputs.Renderer, sessionKey), true
 		},
@@ -219,6 +226,12 @@ func BuildCommandFeatureInputs(inputs CommandFeatureDependencies) CommandFeature
 		MenuSkills: func(sessionKey string) (map[string]any, bool) {
 			card, err := inputs.SkillCommands.RenderSkillsCard(sessionKey, false)
 			return card, err == nil
+		},
+		MenuTeam: func(sessionKey string) (map[string]any, bool) {
+			if inputs.Team == nil {
+				return nil, false
+			}
+			return inputs.Team.RenderPageCard(sessionKey), true
 		},
 		MenuDebugLogs: func(sessionKey string) (map[string]any, bool) {
 			return inputs.Debug.RenderDebugLogsCard(sessionKey), true

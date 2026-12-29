@@ -115,6 +115,7 @@ type Stream struct {
 	PlanCompleted           bool
 	LastError               string
 	SentFinal               bool
+	DeliveredFinalText      string
 	FinalMessageID          string
 	FinalCandidate          turnitem.CardPayload
 	FinalCandidateMessageID string
@@ -321,6 +322,9 @@ func (svc Service) CompleteTurnItemWithResult(ctx context.Context, threadID, tur
 			if payload.IsFinalAnswer {
 				stream.SentFinal = true
 				stream.ReviewFinal = true
+				if text := strings.TrimSpace(turnitem.ReplyTurnItemCardBody(payload)); text != "" {
+					stream.DeliveredFinalText = text
+				}
 				itemReuseMessage = strings.TrimSpace(stream.FinalMessageID)
 				rememberFinalMessage = true
 			}
@@ -329,6 +333,9 @@ func (svc Service) CompleteTurnItemWithResult(ctx context.Context, threadID, tur
 				skipPayload = true
 			} else if payload.IsFinalAnswer {
 				stream.SentFinal = true
+				if text := strings.TrimSpace(turnitem.ReplyTurnItemCardBody(payload)); text != "" {
+					stream.DeliveredFinalText = text
+				}
 				itemReuseMessage = strings.TrimSpace(stream.FinalMessageID)
 				rememberFinalMessage = true
 			} else if strings.TrimSpace(turnitem.ReplyTurnItemCardBody(payload)) != "" {
@@ -339,6 +346,9 @@ func (svc Service) CompleteTurnItemWithResult(ctx context.Context, threadID, tur
 		default:
 			if payload.IsFinalAnswer {
 				stream.SentFinal = true
+				if text := strings.TrimSpace(turnitem.ReplyTurnItemCardBody(payload)); text != "" {
+					stream.DeliveredFinalText = text
+				}
 				itemReuseMessage = strings.TrimSpace(stream.FinalMessageID)
 				rememberFinalMessage = true
 			}
@@ -407,6 +417,7 @@ func (svc Service) FlushTurnStream(ctx context.Context, threadID, turnID string)
 	result.PlanMessageID = strings.TrimSpace(stream.PlanMessageID)
 	result.ShouldUsePlanExitPrompt = stream.SawPlanItem && stream.PlanCompleted && result.PlanMarkdown != ""
 	result.LastError = stream.LastError
+	result.DeliveredFinalText = strings.TrimSpace(stream.DeliveredFinalText)
 	if !stream.SentFinal {
 		result.FinalText = strings.TrimSpace(turnitem.ReplyTurnItemCardBody(stream.FinalCandidate))
 		result.FinalReuseMessageID = strings.TrimSpace(stream.FinalCandidateMessageID)
@@ -508,6 +519,26 @@ func (svc Service) MarkStreamFinal(turnID string) {
 	tracker.Mu.Unlock()
 }
 
+// RecordDeliveredFinalText retains final text delivered outside
+// CompleteTurnItem (such as Claude's SendFinalMessages / output segment path)
+// so turn completion observers can inspect it via FlushTurnStream.
+func (svc Service) RecordDeliveredFinalText(turnID, text string) {
+	tracker := svc.Tracker()
+	if tracker == nil {
+		return
+	}
+	turnID = strings.TrimSpace(turnID)
+	text = strings.TrimSpace(text)
+	if turnID == "" || text == "" {
+		return
+	}
+	tracker.Mu.Lock()
+	if stream := tracker.Streams[turnID]; stream != nil {
+		stream.DeliveredFinalText = text
+	}
+	tracker.Mu.Unlock()
+}
+
 // DiscardWorkingCard retires the current working card after a card that is not
 // a progress card became the newest card in the conversation (a question or
 // approval card, for example). Later progress must start a new card: patching
@@ -529,6 +560,57 @@ func (svc Service) DiscardWorkingCard(turnID string) {
 		return
 	}
 	stream.QuietWorking = nil
+}
+
+// UpdateTeamApprovalStatus writes a concise Agent Team approval progress line
+// into the Worker's active quiet working card (when progress mode is enabled).
+func (svc Service) UpdateTeamApprovalStatus(ctx context.Context, threadID, turnID, requestID, line string) {
+	if svc.deps.Tracker == nil || svc.deps.Finder == nil || svc.deps.Quiet == nil {
+		return
+	}
+	if !quietWorkingCardEnabled(svc.feishuConfig()) {
+		return
+	}
+	line = strings.TrimSpace(line)
+	requestID = strings.TrimSpace(requestID)
+	if line == "" || requestID == "" {
+		return
+	}
+	sessionKey, sub := svc.deps.Finder.FindSubmissionByTurn(strings.TrimSpace(threadID), strings.TrimSpace(turnID))
+	if sub == nil {
+		return
+	}
+	tracker := svc.Tracker()
+	tracker.Mu.Lock()
+	stream := svc.ensureStreamLocked(tracker, sessionKey, sub)
+	if strings.TrimSpace(threadID) != "" {
+		stream.ThreadID = strings.TrimSpace(threadID)
+	}
+	card := stream.QuietWorking
+	if card == nil {
+		card = &turn.QuietWorkingCard{Entries: map[string]string{}}
+		stream.QuietWorking = card
+	}
+	prefix := "team_approval:" + requestID
+	changed := card.ReplaceEntries(prefix, []string{line})
+	if card.RemoveEntries(turn.QuietWorkingReasoningKey) {
+		changed = true
+	}
+	var op turn.QuietWorkingCardOp
+	if changed {
+		body := card.Body()
+		if body != "" && body != card.RenderedBody {
+			op = turn.QuietWorkingCardOp{
+				TurnID:    stream.TurnID,
+				MessageID: card.MessageID,
+				Body:      body,
+			}
+		}
+	}
+	tracker.Mu.Unlock()
+	if strings.TrimSpace(op.Body) != "" {
+		svc.deps.Quiet.ExecuteQuietWorkingCardOp(ctx, sub, op)
+	}
 }
 
 // NoteTurnSteered retires any in-flight working card and reusable message IDs

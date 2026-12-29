@@ -66,7 +66,11 @@ func (s *Service) CompleteApprovalAction(action *feishu.CardAction, actionName s
 		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "warning", Content: "审批结果编码失败，请重试"}}, nil
 	}
 	adapter := s.AdapterForPending(pending)
+	if !s.claimPendingReply(pending.ID) {
+		return &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "warning", Content: "请求已被处理或正在处理中"}}, nil
+	}
 	if err := adapter.ReplyApproval(pending, actionName, replyPayload); err != nil {
+		s.releasePendingReply(pending.ID)
 		if IsUIWarningError(err) {
 			return &callback.CardActionTriggerResponse{
 				Toast: &callback.Toast{Type: "warning", Content: err.Error()},

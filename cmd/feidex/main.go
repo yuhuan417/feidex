@@ -45,6 +45,8 @@ func run(args []string) int {
 		return runDaemon(args[1:])
 	case "feishu":
 		return runFeishu(args[1:])
+	case "team":
+		return runTeam(args[1:])
 	case "version", "--version", "-v":
 		fmt.Println("feidex " + buildinfo.CurrentVersion())
 		return 0
@@ -116,5 +118,6 @@ func printUsage() {
   feidex feishu setup [options]
   feidex feishu new [options]
   feidex feishu bind [options]
+  feidex team [--socket PATH] [--scope TOKEN] <roster|dispatch|status|complete|cancel> [options]
   feidex version`)
 }

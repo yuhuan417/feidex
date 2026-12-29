@@ -44,6 +44,20 @@ func Enqueue(sess *Session, submissionID string) {
 	sess.Queue = append(sess.Queue, submissionID)
 }
 
+// EnqueueAt inserts submissionID at index (clamped to queue bounds) without duplicates.
+func EnqueueAt(sess *Session, index int, submissionID string) {
+	if sess == nil || slices.Contains(sess.Queue, submissionID) {
+		return
+	}
+	if index < 0 {
+		index = 0
+	}
+	if index > len(sess.Queue) {
+		index = len(sess.Queue)
+	}
+	sess.Queue = slices.Insert(sess.Queue, index, submissionID)
+}
+
 func Dequeue(sess *Session) string {
 	if sess == nil || len(sess.Queue) == 0 {
 		return ""

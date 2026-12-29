@@ -30,7 +30,7 @@ func OnboardingCommand(raw string) bool {
 		return false
 	}
 	switch strings.ToLower(fields[0]) {
-	case "/workspace", "/primary", "/menu", "/model", "/effort", "/fast", "/help", "/backend":
+	case "/workspace", "/primary", "/menu", "/model", "/effort", "/fast", "/help", "/backend", "/team":
 		return true
 	}
 	return false

@@ -51,6 +51,7 @@ type GroupAnnouncementRefreshDependencies struct {
 	Announcements       announcement.Service
 	AnnouncementQuery   announcement.Query
 	ConversationQuery   conversationapp.Query
+	Team                *TeamService
 }
 
 func GroupAnnouncementRefresh(deps GroupAnnouncementRefreshDependencies) func(context.Context, string) error {
@@ -106,7 +107,7 @@ func refreshGroupAnnouncementStatusNow(ctx context.Context, deps GroupAnnounceme
 	status, common := buildGroupAnnouncementStatus(
 		deps.FrontendID, deps.Feishu, view.configuredBackend(),
 		deps.AnnouncementQuery, deps.ConversationQuery, chatID, now,
-	), buildGroupAnnouncementCommonStatus(deps.Feishu, now)
+	), buildGroupAnnouncementCommonStatus(deps.Feishu, deps.Team, chatID, now)
 	return deps.Announcements.Refresh(ctx, chatID, status.applicationStatus(), common.applicationStatus())
 }
 func (s groupAnnouncementStatus) applicationStatus() announcement.Status {
@@ -123,13 +124,14 @@ type groupAnnouncementStatus struct {
 	updatedAt     time.Time
 }
 
-func buildGroupAnnouncementCommonStatus(client FeishuClient, updatedAt time.Time) groupAnnouncementStatus {
+func buildGroupAnnouncementCommonStatus(client FeishuClient, team *TeamService, chatID string, updatedAt time.Time) groupAnnouncementStatus {
 	botOpenID := currentBotOpenID(client)
 	stableLines := []string{
 		groupAnnouncementCommonTitle,
 		groupAnnouncementField("Primary Bot", currentBotDisplayName(client)),
 		groupAnnouncementField("Marker", groupAnnouncementCommonMarker),
 	}
+	stableLines = EnsureTeamAnnouncementLine(stableLines, team, chatID)
 	stableContent := strings.Join(stableLines, "\n")
 	content := stableContent + "\n" + groupAnnouncementField("Updated", updatedAt.Format(time.RFC3339))
 	return groupAnnouncementStatus{

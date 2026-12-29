@@ -67,6 +67,21 @@ func MatchGoalCommand(fields []string) bool {
 	return len(fields) >= 1
 }
 
+func MatchTeamCommand(fields []string) bool {
+	if len(fields) == 0 || strings.TrimSpace(fields[0]) != "/team" {
+		return false
+	}
+	if len(fields) == 1 {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(fields[1])) {
+	case "start", "add", "remove", "role", "approval", "rounds", "pause", "resume", "disband", "status":
+		return true
+	default:
+		return false
+	}
+}
+
 func MatchHistoryCommand(fields []string) bool {
 	if len(fields) == 1 {
 		return true

@@ -41,4 +41,22 @@ func appendFeatureBindingsTools(bindings map[string]featureBinding, inputs Featu
 		Commands:    map[string]featureCommandBinding{"usage": inputs.command("usage")},
 		PortActions: []string{"menu.usage"},
 	}
+	bindings["menu.team"] = featureBinding{
+		Commands:      map[string]featureCommandBinding{"team": inputs.command("team")},
+		RenderActions: []string{"menu.team"},
+		Render:        inputs.render("menu.team"),
+		PortActions: []string{
+			"menu.team",
+			"team.start.select_lead",
+			"team.start.toggle_worker",
+			"team.start.confirm",
+			"team.pause",
+			"team.resume",
+			"team.disband",
+			"team.approval.set",
+			"team.rounds.set",
+			"team.task.extend",
+			"team.task.cancel",
+		},
+	}
 }

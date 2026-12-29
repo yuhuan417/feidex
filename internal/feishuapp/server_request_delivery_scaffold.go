@@ -53,39 +53,49 @@ type pendingWorkingTurnState interface {
 	DiscardWorkingCard(string)
 }
 
+// PendingInteractionMediator intercepts eligible Worker interactions during an
+// active Agent Team task with approval_policy=lead.
+type PendingInteractionMediator interface {
+	ShouldMediatePendingInteraction(anchor pendingCardAnchor, delivery pendingCardDelivery) bool
+	MediatePendingInteraction(ctx context.Context, anchor pendingCardAnchor, delivery pendingCardDelivery, escalate func(ctx context.Context, note string) error) error
+}
+
 // PendingCardDeliveryInputs contains the runtime-owned collaborators used to
 // deliver a pending interaction card.
 type PendingCardDeliveryInputs struct {
-	Interactions *applicationinteraction.DeliveryService
-	Lifecycle    *runtime.FrontendRuntime
-	Frontend     identity.FrontendID
-	Deduper      runtime.EffectDeduper
-	Turns        *appturnstream.Service
-	Runner       runtime.EffectRunner
-	Ready        bool
+	Interactions    *applicationinteraction.DeliveryService
+	Lifecycle       *runtime.FrontendRuntime
+	Frontend        identity.FrontendID
+	Deduper         runtime.EffectDeduper
+	Turns           *appturnstream.Service
+	Runner          runtime.EffectRunner
+	Ready           bool
+	ResolveMediator func() PendingInteractionMediator
 }
 
 // PendingCardDeliveryService owns the pending-card delivery boundary shared by
 // Claude and Codex server requests.
 type PendingCardDeliveryService struct {
-	interactions *applicationinteraction.DeliveryService
-	lifecycle    *runtime.FrontendRuntime
-	frontend     identity.FrontendID
-	deduper      runtime.EffectDeduper
-	turns        pendingWorkingTurnState
-	runner       runtime.EffectRunner
-	ready        bool
+	interactions    *applicationinteraction.DeliveryService
+	lifecycle       *runtime.FrontendRuntime
+	frontend        identity.FrontendID
+	deduper         runtime.EffectDeduper
+	turns           pendingWorkingTurnState
+	runner          runtime.EffectRunner
+	ready           bool
+	resolveMediator func() PendingInteractionMediator
 }
 
 func NewPendingCardDeliveryService(inputs PendingCardDeliveryInputs) PendingCardDeliveryService {
 	return PendingCardDeliveryService{
-		interactions: inputs.Interactions,
-		lifecycle:    inputs.Lifecycle,
-		frontend:     inputs.Frontend,
-		deduper:      inputs.Deduper,
-		turns:        inputs.Turns,
-		runner:       inputs.Runner,
-		ready:        inputs.Ready,
+		interactions:    inputs.Interactions,
+		lifecycle:       inputs.Lifecycle,
+		frontend:        inputs.Frontend,
+		deduper:         inputs.Deduper,
+		turns:           inputs.Turns,
+		runner:          inputs.Runner,
+		ready:           inputs.Ready,
+		resolveMediator: inputs.ResolveMediator,
 	}
 }
 
@@ -113,10 +123,89 @@ func (s PendingCardDeliveryService) Deliver(anchor pendingCardAnchor, card map[s
 		Request:      interaction.PendingRequest{ID: requestKey, RequestIDRaw: strings.TrimSpace(delivery.requestIDStored), Backend: normalizeRuntimeBackend(delivery.backend), Kind: strings.TrimSpace(delivery.kind), SessionKey: strings.TrimSpace(delivery.sessionKey), ThreadID: strings.TrimSpace(delivery.threadID), TurnID: strings.TrimSpace(delivery.turnID), ItemID: strings.TrimSpace(delivery.itemID), OwnerUserID: strings.TrimSpace(delivery.ownerUserID), PayloadJSON: delivery.payloadJSON},
 		SubmissionID: anchor.submissionID, WaitingStatus: waitingStatus, NonBlocking: delivery.nonBlocking, TTL: ttl,
 	}
+	if !delivery.nonBlocking && strings.TrimSpace(delivery.kind) != "async_user_input" && s.resolveMediator != nil {
+		if mediator := s.resolveMediator(); mediator != nil && mediator.ShouldMediatePendingInteraction(anchor, delivery) {
+			deferred := input
+			deferred.DeferredCard = true
+			if err := s.interactions.Open(s.lifecycle.Context(), deferred, nil); err != nil {
+				return err
+			}
+			escalate := func(escCtx context.Context, note string) error {
+				escCard := prependCardBanner(card, note)
+				if escCtx == nil {
+					escCtx = s.lifecycle.Context()
+				}
+				return s.interactions.Open(escCtx, input, pendingCardPresenter{
+					frontend: s.frontend, deduper: s.deduper, turns: s.turns, runner: s.runner,
+					anchor: anchor, card: escCard, reuseMessageID: delivery.reuseMessageID,
+				})
+			}
+			return mediator.MediatePendingInteraction(s.lifecycle.Context(), anchor, delivery, escalate)
+		}
+	}
 	return s.interactions.Open(s.lifecycle.Context(), input, pendingCardPresenter{
 		frontend: s.frontend, deduper: s.deduper, turns: s.turns, runner: s.runner,
 		anchor: anchor, card: card, reuseMessageID: delivery.reuseMessageID,
 	})
+}
+
+func prependCardBanner(card map[string]any, note string) map[string]any {
+	note = strings.TrimSpace(note)
+	if note == "" || card == nil {
+		return card
+	}
+	cloned := cloneCardMap(card)
+	bodyMap, ok := cloned["body"].(map[string]any)
+	if !ok {
+		return cloned
+	}
+	banner := []map[string]any{
+		{"tag": "markdown", "content": note},
+		{"tag": "hr"},
+	}
+	switch elems := bodyMap["elements"].(type) {
+	case []map[string]any:
+		bodyMap["elements"] = append(banner, elems...)
+	case []any:
+		next := make([]any, 0, len(banner)+len(elems))
+		for _, b := range banner {
+			next = append(next, b)
+		}
+		bodyMap["elements"] = append(next, elems...)
+	}
+	return cloned
+}
+
+func cloneCardMap(src map[string]any) map[string]any {
+	if src == nil {
+		return nil
+	}
+	out := make(map[string]any, len(src))
+	for k, v := range src {
+		out[k] = cloneCardValue(v)
+	}
+	return out
+}
+
+func cloneCardValue(v any) any {
+	switch cur := v.(type) {
+	case map[string]any:
+		return cloneCardMap(cur)
+	case []map[string]any:
+		out := make([]map[string]any, len(cur))
+		for i, item := range cur {
+			out[i] = cloneCardMap(item)
+		}
+		return out
+	case []any:
+		out := make([]any, len(cur))
+		for i, item := range cur {
+			out[i] = cloneCardValue(item)
+		}
+		return out
+	default:
+		return v
+	}
 }
 
 func anchorForSubmission(sub *domainsubmission.Submission) pendingCardAnchor {

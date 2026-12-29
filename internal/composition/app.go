@@ -30,6 +30,7 @@ import (
 	filesystempicker "feidex/internal/adapter/filesystem/pathpicker"
 	statejson "feidex/internal/adapter/storage/json"
 	scoped "feidex/internal/adapter/storage/json/scoped"
+	"feidex/internal/adapter/teamhub"
 	"feidex/internal/app"
 	"feidex/internal/application/announcement"
 	"feidex/internal/application/asyncinput"
@@ -60,6 +61,7 @@ import (
 	workspaceapp "feidex/internal/application/workspace"
 	"feidex/internal/compositionkit"
 	"feidex/internal/config"
+	domainconv "feidex/internal/domain/conversation"
 	"feidex/internal/domain/identity"
 	"feidex/internal/feishu"
 	feishuapp "feidex/internal/feishuapp"
@@ -124,6 +126,8 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 		TurnPresentation: bindings.TurnPresentation,
 	})
 	feishuClient := feishuapp.AttachEffectRuntime(scope.RuntimeOwner, frontend.Feishu(), frontend.FrontendID(), effectRunner)
+	teamHub, _ := scope.TeamHub.(*teamhub.Hub)
+	bindings.Team = feishuapp.NewTeamService(teamHub, frontend.FrontendID(), configuredBackend, feishuClient, frontend.Config(), frontend.ConfigMu(), *scope.RuntimeOwner.EffectRunner, frontend.Context, feishuapp.NewTeamStateAdapter(frontend.State()))
 	bindings.RuntimeSettings = runtimeconfig.Service{Repository: configadapter.NewRuntimeRepository(configSource)}
 	bindings.PathPicker = pathpicker.Service{Filesystem: filesystempicker.Filesystem{}}
 	bindings.AsyncInputs = asyncinput.Service{Deps: asyncinput.Dependencies{Repository: frontend.State(), Backend: configuredBackend, Context: frontend.Context, Run: feishuapp.SessionTaskRunner(scope.RuntimeOwner.SessionActors, func(fn func()) bool {
@@ -132,7 +136,9 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 	bindings.WorkspaceSelection = workspaceapp.SelectionService{Frontend: identity.FrontendID(frontend.FrontendID()), Repository: scoped.WorkspaceSelections{Store: frontend.State()}, DefaultWorkspaceID: feishuapp.DefaultWorkspaceID(frontend.Config(), frontend.ConfigMu())}
 	bindings.SubmissionLookup = submission.SubmissionLookupService{State: frontend.State(), Runtime: scope.RuntimeOwner.TurnBindings}
 	bindings.SubmissionStatus = submission.StatusService{Lookup: bindings.SubmissionLookup, Repository: frontend.State()}
-	bindings.InteractionLifecycle = interaction.LifecycleService{Repository: frontend.State(), Frontend: frontend.FrontendID(), Presentation: feishuapp.InteractionExpiryPresentation(feishuClient, frontend.State(), identity.FrontendID(frontend.FrontendID()), *scope.RuntimeOwner.EffectRunner)}
+	bindings.InteractionLifecycle = interaction.LifecycleService{Repository: frontend.State(), Frontend: frontend.FrontendID(), Presentation: feishuapp.InteractionExpiryPresentation(feishuClient, frontend.State(), identity.FrontendID(frontend.FrontendID()), *scope.RuntimeOwner.EffectRunner, func(id, reason string) {
+		bindings.Team.NotifyApprovalClosed(id, reason)
+	})}
 	bindings.ModelAcknowledgements = modelconfig.AcknowledgementService{Repository: frontend.State()}
 	claudeRuntimeInputs := &feishuapp.ClaudeRuntimePortInputs{}
 	bindings.ClaudeFactory = func(cfg config.ClaudeConfig) feishuapp.ClaudeCore {
@@ -182,13 +188,15 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 	scope.RuntimeOwner.Announcements = runtime.NewCoalescedRefresh(&scope.RuntimeOwner.Lifecycle, 2*time.Second, 15*time.Second, feishuapp.GroupAnnouncementRefresh(feishuapp.GroupAnnouncementRefreshDependencies{
 		FrontendID: frontend.FrontendID(), Feishu: feishuClient, Config: frontend.Config(), ConfigMu: frontend.ConfigMu(),
 		FrontendConfigIndex: frontendConfigIndex, RuntimeOwner: scope.RuntimeOwner,
-		Announcements: bindings.Announcements, AnnouncementQuery: bindings.AnnouncementQuery, ConversationQuery: bindings.ConversationQuery,
+		Announcements: bindings.Announcements, AnnouncementQuery: bindings.AnnouncementQuery, ConversationQuery: bindings.ConversationQuery, Team: bindings.Team,
 	}))
 	liveThreads := feishuapp.SubmissionLiveThreads(scope.RuntimeOwner.LiveThreads, frontend.State().Session, bindings.AnnouncementQuery, scope.RuntimeOwner.Announcements.Schedule)
 	bindings.PrimaryInitialization = routing.InitializationService{Repository: primaryRepository, BotCount: feishuClient.GetGroupBotCount, LiveBotOpenID: feishuapp.LiveBotOpenID(feishuClient)}
 	bindings.TurnMetadata = turnmeta.Service{Tracker: scope.RuntimeOwner.TurnBindings}
 	bindings.ItemContext = approval.ItemContext{Items: bindings.TurnItems, Started: func(threadID, turnID string) { bindings.Turns.BindPendingSubmissionTurn(threadID, turnID, true) }}
-	bindings.PendingReplies = feishuapp.PendingReplyAdapter{Service: bindings.Interactions, Repository: frontend.State()}
+	bindings.PendingReplies = feishuapp.PendingReplyAdapter{Service: bindings.Interactions, Repository: frontend.State(), OnClosed: func(id, reason string) {
+		bindings.Team.NotifyApprovalClosed(id, reason)
+	}}
 	filesystem, git := feishuapp.WorkspaceCreationPorts(configPath)
 	workspaceLifecycle := &workspaceapp.Lifecycle{Frontend: identity.FrontendID(frontend.FrontendID()), Selection: bindings.WorkspaceSelection, Configuration: workspaceapp.ConfigurationService{Repository: configadapter.NewWorkspaceRepository(configSource)}, Repository: configadapter.WorkspaceLifecycleRepository{Source: configSource, Scope: frontend.State()}}
 	bindings.WorkspaceCreation = &workspaceapp.CreationService{Filesystem: filesystem, Git: git, Lifecycle: workspaceLifecycle}
@@ -410,7 +418,9 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 	})
 	*bindings.PendingQueue = submission.NewPendingQueueService(feishuapp.PendingQueuePorts(frontend.Context, frontend.State(), bindings.SubmissionCleanup, frontend.Config(), frontend.ConfigMu(), feishuClient))
 	bindings.Continuation.Deps = feishuapp.ContinuationPorts(frontend.Config(), frontend.ConfigMu(), frontend.Context, frontend.State(), scope.RuntimeOwner, bindings.Submissions, frontend.FrontendID(), frontendConfigIndex, feishuClient, bindings.TurnPresentation)
-	bindings.Compaction.Deps = feishuapp.CompactionPorts(frontend.Context, frontend.State(), scope.RuntimeOwner, frontend.FrontendID(), feishuClient != nil)
+	bindings.Compaction.Deps = feishuapp.CompactionPorts(frontend.Context, frontend.State(), scope.RuntimeOwner, frontend.FrontendID(), feishuClient != nil, func(key string) {
+		bindings.Team.MarkSessionCompacted(key)
+	})
 	bindings.GoalContinuation.Deps = goal.Dependencies{
 		Context: scope.RuntimeOwner.Lifecycle.Context, Repository: frontend.State(), Tracker: bindings.Goals,
 		Presenter: feishuapp.GoalContinuationPresenter(feishuapp.GoalCommandOutbound(identity.FrontendID(frontend.FrontendID()), effectRunner)),
@@ -471,6 +481,7 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 		MarkRunning:     bindings.PendingQueue.MarkSubmissionRunningReactions,
 		ClearProcessing: bindings.PendingQueue.ClearSubmissionProcessingReactions,
 		StartTurn:       bindings.TurnStarter.Start, StartReview: bindings.Review.StartSubmission,
+		PrepareTeamPrompt: bindings.Team.PrepareTeamPrompt,
 	}))
 	// Turn completion callbacks run after composition, but the plan-mode service
 	// and conversation service are assembled later in this function.
@@ -482,7 +493,7 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 		PendingQueue: bindings.PendingQueue, Submissions: bindings.Submissions, AutoRetry: bindings.AutoRetry,
 		SubmissionCleanup: bindings.SubmissionCleanup, Compaction: bindings.Compaction,
 		GoalContinuation: bindings.GoalContinuation, PlanMode: turnPlanMode,
-		AnnouncementQuery: bindings.AnnouncementQuery, AsyncRunner: asyncRunner,
+		AnnouncementQuery: bindings.AnnouncementQuery, Team: bindings.Team, AsyncRunner: asyncRunner,
 	}))
 	*bindings.TurnPresentation = turnstream.NewService(feishuapp.TurnPresentationPorts(feishuapp.TurnPresentationPortInputs{
 		Runtime: runtimeDeps, Turns: bindings.Turns, TurnPresentation: bindings.TurnPresentation,
@@ -493,6 +504,7 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 		Interactions: bindings.InteractionDelivery, Lifecycle: &scope.RuntimeOwner.Lifecycle,
 		Frontend: identity.FrontendID(frontend.FrontendID()), Deduper: scope.RuntimeOwner.EffectDeduper,
 		Turns: bindings.TurnPresentation, Runner: *scope.RuntimeOwner.EffectRunner, Ready: feishuClient != nil,
+		ResolveMediator: func() feishuapp.PendingInteractionMediator { return bindings.Team },
 	})
 	bindings.ServerRequests = feishuapp.BuildServerRequests(feishuapp.ServerRequestInputs{
 		State: frontend.State(), Feishu: feishuClient, PendingReplies: bindings.PendingReplies,
@@ -740,7 +752,7 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 			Debug: bindings.Debug, BackendUpgrades: bindings.BackendUpgrades,
 			DSHStatus:           bindings.DSHStatus,
 			AGYStatus:           bindings.AGYStatus,
-			UpgradePresentation: bindings.UpgradePresentation, Upgrades: bindings.Upgrades,
+			UpgradePresentation: bindings.UpgradePresentation, Upgrades: bindings.Upgrades, Team: bindings.Team,
 			State: frontend.State(), Config: frontend.Config(), ConfiguredBackend: configuredBackend,
 			MakeSessionKey:      feishuapp.SessionKeyBuilder(frontend.FrontendID()),
 			NormalizeSessionKey: func(key string) string { return identity.CanonicalSessionKey(frontend.FrontendID(), key) },
@@ -759,6 +771,7 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 	bindings.MCP, err = feishuapp.BuildMCP(feishuapp.MCPPorts(feishuapp.MCPPortInputs{
 		AttachmentSender: feishuClient, StateProvider: frontend.State(),
 		TurnItems: bindings.TurnItems, SubmissionLookup: bindings.SubmissionLookup,
+		TeamTools: bindings.Team.MCPTools(),
 	}))
 	if err != nil {
 		return nil, err
@@ -860,6 +873,9 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 			WorkspaceMenuCard:   bindings.WorkspacePresentation.RenderWorkspaceMenuCard,
 			SimpleStatusCard:    feishuClient.SimpleStatusCard,
 			WorkspaceConfigured: frontend.Config() != nil,
+		}, feishuapp.TeamCardActionInputs{
+			Team: bindings.Team, Lifecycle: &scope.RuntimeOwner.Lifecycle,
+			AsyncRunner: asyncRunner, Context: frontend.Context,
 		},
 	))
 	dispatcher := feishuapp.NewDispatcher(feishuapp.DispatcherInputs{
@@ -922,6 +938,7 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 		Usage:                 bindings.Usage,
 		ConversationQuery:     bindings.ConversationQuery,
 		Conversations:         bindings.Conversations,
+		MCP:                   bindings.MCP,
 		AsyncRunner:           asyncRunner,
 	}
 	// Building a configured Claude backend calls ClaudeFactory immediately, so
@@ -938,6 +955,39 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 		Primary: bindings.Primary, PrimaryInitialization: bindings.PrimaryInitialization, FrontendID: frontend.FrontendID(),
 		Announcements: bindings.Announcements, AnnouncementRefresh: scope.RuntimeOwner.Announcements,
 		GroupWorkspaces: bindings.GroupWorkspaces, SessionActors: scope.RuntimeOwner.SessionActors,
+		Team: bindings.Team,
+	})
+	bindings.Team.RegisterWithHub(feishuapp.TeamRegisterInputs{
+		Primary:          bindings.Primary,
+		Submissions:      bindings.Submissions,
+		SubmissionLookup: bindings.SubmissionLookup,
+		ServerRequests:   bindings.ServerRequests,
+		PendingReplies:   bindings.PendingReplies,
+		TurnPresentation: bindings.TurnPresentation,
+		ClaudeCore:       scope.RuntimeOwner.ClaudeCore,
+		SessionActors:    scope.RuntimeOwner.SessionActors,
+		Lifecycle:        &scope.RuntimeOwner.Lifecycle,
+		AsyncRunner:      asyncRunner,
+		InterruptSession: func(ctx context.Context, sessionKey string) error {
+			if sess := frontend.State().Session(sessionKey); sess != nil && bindings.ThreadMenu != nil {
+				return bindings.ThreadMenu.CommandInterrupt(&feishu.InboundMessage{
+					ChatID:   sess.ChatID,
+					ChatType: sess.ChatType,
+				})
+			}
+			return nil
+		},
+		RefreshSessionMCP: func(ctx context.Context, sessionKey string) {
+			if core, ok := scope.RuntimeOwner.AGYCore().(*agyruntime.Service); ok && core != nil {
+				core.RefreshSessionMCP(ctx, sessionKey)
+			}
+			if core := scope.RuntimeOwner.ClaudeCore(); core != nil {
+				if sess := frontend.State().Session(sessionKey); sess != nil && !domainconv.HasActiveWork(sess) {
+					_ = core.ResetSession(sessionKey)
+				}
+			}
+		},
+		Announcements: scope.RuntimeOwner.Announcements,
 	})
 	transport, ok := scope.FeishuTransport.(app.HandlerSet)
 	if !ok {
@@ -947,18 +997,19 @@ func NewFrontend(scope FrontendScope) (*feishuapp.Frontend, error) {
 	return frontend, nil
 }
 
-func scopes(cfg *config.Config, cfgPath string) ([]FrontendScope, error) {
+func scopes(cfg *config.Config, cfgPath string) ([]FrontendScope, *teamhub.Hub, error) {
 	if cfg == nil {
-		return nil, fmt.Errorf("nil config")
+		return nil, nil, fmt.Errorf("nil config")
 	}
 	frontends := cfg.ResolvedFrontends()
 	if len(frontends) == 0 {
-		return nil, fmt.Errorf("no frontend configured")
+		return nil, nil, fmt.Errorf("no frontend configured")
 	}
 	store, err := state.Open(filepath.Join(cfg.DataDir, "state.json"))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	hub := teamhub.NewHub(cfg.DataDir)
 	mu := &sync.RWMutex{}
 	result := make([]FrontendScope, 0, len(frontends))
 	for _, frontend := range frontends {
@@ -966,18 +1017,22 @@ func scopes(cfg *config.Config, cfgPath string) ([]FrontendScope, error) {
 		result = append(result, FrontendScope{
 			Config: cfg, ConfigPath: cfgPath, Store: store, ConfigMutex: mu, Frontend: frontend,
 			FeishuTransport: transport,
+			TeamHub:         hub,
 			RuntimeOwner:    runtime.NewFrontendOwner(),
 		})
 	}
-	return result, nil
+	return result, hub, nil
 }
 
 func NewService[T runtime.ManagedFrontend](cfg *config.Config, cfgPath string, factory Factory[T]) (*Service[T], error) {
-	inputs, err := scopes(cfg, cfgPath)
+	inputs, hub, err := scopes(cfg, cfgPath)
 	if err != nil {
 		return nil, err
 	}
 	service := &Service[T]{}
+	if hub != nil {
+		service.FrontendGroup.SharedResources = append(service.FrontendGroup.SharedResources, hub)
+	}
 	for _, input := range inputs {
 		frontend, err := factory(input)
 		if err != nil {
@@ -991,7 +1046,7 @@ func NewService[T runtime.ManagedFrontend](cfg *config.Config, cfgPath string, f
 
 func New[T runtime.ManagedFrontend](cfg *config.Config, cfgPath string, factory Factory[T]) (T, error) {
 	var zero T
-	inputs, err := scopes(cfg, cfgPath)
+	inputs, _, err := scopes(cfg, cfgPath)
 	if err != nil {
 		return zero, err
 	}

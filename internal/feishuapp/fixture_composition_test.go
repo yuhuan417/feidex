@@ -55,6 +55,7 @@ import (
 	"feidex/internal/compositionkit"
 	"feidex/internal/config"
 	"feidex/internal/domain/identity"
+	domainsubmission "feidex/internal/domain/submission"
 	"feidex/internal/feishu"
 	"feidex/internal/runtime"
 	agyruntime "feidex/internal/runtime/agy"
@@ -129,9 +130,12 @@ func prepareTestApp(a *Frontend) *Frontend {
 	a.bindings.GoalManagement = &goal.Management{Tracker: a.bindings.Goals, Context: a.Context, Gateway: func() (goal.Gateway, error) {
 		return RequireGoalGateway(a.configView().configuredBackend(), runtimeViewOf(a.runtimeOwner).getCodex(), runtimeViewOf(a.runtimeOwner).currentDSHCore(), runtimeViewOf(a.runtimeOwner).currentAGYCore())
 	}}
+	a.bindings.Team = NewTeamService(nil, a.FrontendID(), func() string { return a.configView().configuredBackend() }, a.Feishu(), a.Config(), a.ConfigMu(), *a.runtimeOwner.EffectRunner, a.Context, NewTeamStateAdapter(a.State()))
 	a.bindings.SubmissionLookup = submission.SubmissionLookupService{State: a.State(), Runtime: a.runtimeOwner.TurnBindings}
 	a.bindings.SubmissionStatus = submission.StatusService{Lookup: a.bindings.SubmissionLookup, Repository: a.State()}
-	a.bindings.InteractionLifecycle = interaction.LifecycleService{Repository: a.State(), Frontend: a.FrontendID(), Presentation: InteractionExpiryPresentation(a.Feishu(), a.State(), identity.FrontendID(a.FrontendID()), *a.runtimeOwner.EffectRunner)}
+	a.bindings.InteractionLifecycle = interaction.LifecycleService{Repository: a.State(), Frontend: a.FrontendID(), Presentation: InteractionExpiryPresentation(a.Feishu(), a.State(), identity.FrontendID(a.FrontendID()), *a.runtimeOwner.EffectRunner, func(id, reason string) {
+		a.bindings.Team.NotifyApprovalClosed(id, reason)
+	})}
 	a.bindings.ModelAcknowledgements = modelconfig.AcknowledgementService{Repository: a.State()}
 	a.bindings.ClaudeFactory = func(cfg config.ClaudeConfig) ClaudeCore {
 		return clauderuntime.NewService(testClaudeRuntimePorts(a, cfg))
@@ -189,7 +193,9 @@ func prepareTestApp(a *Frontend) *Frontend {
 	}, LiveBotOpenID: LiveBotOpenID(feishuClient)}
 	a.bindings.TurnMetadata = turnmeta.Service{Tracker: a.runtimeOwner.TurnBindings}
 	a.bindings.ItemContext = approval.ItemContext{Items: a.bindings.TurnItems, Started: func(threadID, turnID string) { a.bindings.Turns.BindPendingSubmissionTurn(threadID, turnID, true) }}
-	a.bindings.PendingReplies = PendingReplyAdapter{Service: a.bindings.Interactions, Repository: a.State()}
+	a.bindings.PendingReplies = PendingReplyAdapter{Service: a.bindings.Interactions, Repository: a.State(), OnClosed: func(id, reason string) {
+		a.bindings.Team.NotifyApprovalClosed(id, reason)
+	}}
 	filesystem, git := WorkspaceCreationPorts(a.cfgPath)
 	workspaceLifecycle := &workspaceapp.Lifecycle{Frontend: identity.FrontendID(a.FrontendID()), Selection: a.bindings.WorkspaceSelection, Configuration: workspaceapp.ConfigurationService{Repository: configadapter.NewWorkspaceRepository(configSource)}, Repository: configadapter.WorkspaceLifecycleRepository{Source: configSource, Scope: a.State()}}
 	a.bindings.WorkspaceCreation = &workspaceapp.CreationService{Filesystem: filesystem, Git: git, Lifecycle: workspaceLifecycle}
@@ -403,7 +409,9 @@ func prepareTestApp(a *Frontend) *Frontend {
 	})
 	*a.bindings.PendingQueue = submission.NewPendingQueueService(PendingQueuePorts(a.Context, a.State(), a.bindings.SubmissionCleanup, a.Config(), a.ConfigMu(), a.Feishu()))
 	a.bindings.Continuation.Deps = ContinuationPorts(a.Config(), a.ConfigMu(), a.Context, a.State(), a.runtimeOwner, a.bindings.Submissions, a.FrontendID(), a.frontendConfigIndex, a.Feishu(), a.bindings.TurnPresentation)
-	a.bindings.Compaction.Deps = CompactionPorts(a.Context, a.State(), a.runtimeOwner, a.FrontendID(), a.feishu != nil)
+	a.bindings.Compaction.Deps = CompactionPorts(a.Context, a.State(), a.runtimeOwner, a.FrontendID(), a.feishu != nil, func(key string) {
+		a.bindings.Team.MarkSessionCompacted(key)
+	})
 	a.bindings.GoalContinuation.Deps = goal.Dependencies{
 		Context: a.Context, Repository: a.State(), Tracker: a.bindings.Goals,
 		Presenter: GoalContinuationPresenter(GoalCommandOutbound(identity.FrontendID(a.FrontendID()), newEffectRunner(a.runtimeOwner))),
@@ -464,6 +472,9 @@ func prepareTestApp(a *Frontend) *Frontend {
 		MarkRunning:     a.bindings.PendingQueue.MarkSubmissionRunningReactions,
 		ClearProcessing: a.bindings.PendingQueue.ClearSubmissionProcessingReactions,
 		StartTurn:       a.bindings.TurnStarter.Start, StartReview: a.bindings.Review.StartSubmission,
+		PrepareTeamPrompt: func(sessionKey, threadID string, sub *domainsubmission.Submission) string {
+			return a.bindings.Team.PrepareTeamPrompt(sessionKey, threadID, sub)
+		},
 	}))
 	turnPlanMode := &planmode.Dependencies{}
 	runtimeDeps := a.BackendRuntimeDeps()
@@ -473,7 +484,7 @@ func prepareTestApp(a *Frontend) *Frontend {
 		PendingQueue: a.bindings.PendingQueue, Submissions: a.bindings.Submissions, AutoRetry: a.bindings.AutoRetry,
 		SubmissionCleanup: a.bindings.SubmissionCleanup, Compaction: a.bindings.Compaction,
 		GoalContinuation: a.bindings.GoalContinuation, PlanMode: turnPlanMode,
-		AnnouncementQuery: a.bindings.AnnouncementQuery, AsyncRunner: a.asyncRunner,
+		AnnouncementQuery: a.bindings.AnnouncementQuery, Team: a.bindings.Team, AsyncRunner: a.asyncRunner,
 	}))
 	*a.bindings.TurnPresentation = turnstream.NewService(TurnPresentationPorts(TurnPresentationPortInputs{
 		Runtime: runtimeDeps, Turns: a.bindings.Turns, TurnPresentation: a.bindings.TurnPresentation,
@@ -484,6 +495,7 @@ func prepareTestApp(a *Frontend) *Frontend {
 		Interactions: a.bindings.InteractionDelivery, Lifecycle: &a.runtimeOwner.Lifecycle,
 		Frontend: identity.FrontendID(a.FrontendID()), Deduper: a.runtimeOwner.EffectDeduper,
 		Turns: a.bindings.TurnPresentation, Runner: *a.runtimeOwner.EffectRunner, Ready: a.Feishu() != nil,
+		ResolveMediator: func() PendingInteractionMediator { return a.bindings.Team },
 	})
 	a.bindings.ServerRequests = BuildServerRequests(ServerRequestInputs{
 		State: a.State(), Feishu: a.Feishu(), PendingReplies: a.bindings.PendingReplies,
@@ -694,7 +706,7 @@ func prepareTestApp(a *Frontend) *Frontend {
 			Debug: a.bindings.Debug, BackendUpgrades: a.bindings.BackendUpgrades,
 			DSHStatus:           a.bindings.DSHStatus,
 			AGYStatus:           a.bindings.AGYStatus,
-			UpgradePresentation: a.bindings.UpgradePresentation, Upgrades: a.bindings.Upgrades,
+			UpgradePresentation: a.bindings.UpgradePresentation, Upgrades: a.bindings.Upgrades, Team: a.bindings.Team,
 			State: a.State(), Config: a.Config(), ConfiguredBackend: configuredBackend,
 			MakeSessionKey: SessionKeyBuilder(a.FrontendID()), NormalizeSessionKey: a.configView().normalizeSessionKey,
 			ConversationQuery: a.bindings.ConversationQuery, Conversations: a.bindings.Conversations,
@@ -817,6 +829,9 @@ func prepareTestApp(a *Frontend) *Frontend {
 				return nil
 			},
 			WorkspaceConfigured: a.Config() != nil,
+		}, TeamCardActionInputs{
+			Team: a.bindings.Team, Lifecycle: &a.runtimeOwner.Lifecycle,
+			AsyncRunner: a.asyncRunner, Context: a.Context,
 		},
 	))
 	dispatcher := NewDispatcher(testDispatcherInputs(a))
@@ -862,6 +877,7 @@ func prepareTestApp(a *Frontend) *Frontend {
 		Usage:                 a.bindings.Usage,
 		ConversationQuery:     a.bindings.ConversationQuery,
 		Conversations:         a.bindings.Conversations,
+		MCP:                   a.bindings.MCP,
 		AsyncRunner:           a.asyncRunner,
 	}
 	return a

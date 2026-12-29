@@ -239,6 +239,39 @@ var registry = []Spec{
 		},
 	},
 	{
+		ID:   "menu.team",
+		Kind: SpecKindCapability,
+		Commands: []CommandSpec{{ID: "team", Names: []string{"/team"}, HelpGroup: "常用工具", HelpEntries: []HelpCommandSpec{
+			{Command: "/team", Summary: "打开群聊 Agent Team 管理卡片。"},
+			{Command: "/team start @Lead @Worker", Summary: "显式组建群聊团队并同步 Lead 为 primary。"},
+			{Command: "/team add @Bot [职责]", Summary: "向当前团队添加 Worker。"},
+			{Command: "/team remove @Bot", Summary: "从当前团队移出 Worker。"},
+			{Command: "/team role @Bot lead|worker [职责]", Summary: "调整成员职责或空闲态切换 Lead。"},
+			{Command: "/team approval lead|human", Summary: "设置团队审批策略（Phase 1 预留配置）。"},
+			{Command: "/team rounds <N>", Summary: "设置任务默认最大验收轮次。"},
+			{Command: "/team pause|resume|disband|status", Summary: "暂停、恢复、解散或查看团队状态。"},
+		}}},
+		Nodes: []MenuNode{
+			{Action: "menu.team", Label: "团队协作", Parent: "menu.tools"},
+		},
+		MenuItems: []MenuItemSpec{
+			{GroupAction: "menu.tools", Action: "menu.team", Label: "团队协作", Slash: "/team", Kind: MenuItemSubmenu},
+		},
+		ActionNames: []ActionName{
+			"menu.team",
+			"team.start.select_lead",
+			"team.start.toggle_worker",
+			"team.start.confirm",
+			"team.pause",
+			"team.resume",
+			"team.disband",
+			"team.approval.set",
+			"team.rounds.set",
+			"team.task.extend",
+			"team.task.cancel",
+		},
+	},
+	{
 		ID:   "menu.usage",
 		Kind: SpecKindCapability,
 		Commands: []CommandSpec{{ID: "usage", Names: []string{"/usage"}, HelpGroup: "常用工具", HelpEntries: []HelpCommandSpec{{Command: "/usage", Summary: "查看当前 thread 的累计 token usage。"}}, Backends: map[string]CommandBackendSpec{

@@ -22,10 +22,11 @@ type Gateway interface {
 	StartCompaction(context.Context, string) error
 }
 type Dependencies struct {
-	Context    func() context.Context
-	Repository SessionStore
-	Gateway    Gateway
-	Notices    func(context.Context, *conversation.Session, string)
+	Context     func() context.Context
+	Repository  SessionStore
+	Gateway     Gateway
+	Notices     func(context.Context, *conversation.Session, string)
+	OnCompacted func(sessionKey string)
 }
 
 type Service struct{ Deps Dependencies }
@@ -181,6 +182,9 @@ func (s Service) CompleteStandaloneCompactTurn(threadID, turnID string) bool {
 		if err := store.SaveSession(sess); err != nil {
 			return false
 		}
+		if s.Deps.OnCompacted != nil {
+			s.Deps.OnCompacted(sess.Key)
+		}
 		s.sendStandaloneCompactResult(sess, "completed")
 		return true
 	}
@@ -236,6 +240,9 @@ func (s Service) FinishStandaloneCompactTurn(threadID, turnID, status string) bo
 		}
 		if err := store.SaveSession(sess); err != nil {
 			return false
+		}
+		if strings.EqualFold(strings.TrimSpace(status), "completed") && s.Deps.OnCompacted != nil {
+			s.Deps.OnCompacted(sess.Key)
 		}
 		s.sendStandaloneCompactResult(sess, status)
 		return true

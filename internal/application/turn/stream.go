@@ -1,5 +1,7 @@
 package turn
 
+import "strings"
+
 type StreamSummary struct {
 	SawFinal                bool
 	SawPlanItem             bool
@@ -10,5 +12,13 @@ type StreamSummary struct {
 	LastError               string
 	WorkingMessageID        string
 	FinalText               string
+	DeliveredFinalText      string
 	FinalReuseMessageID     string
+}
+
+func (s StreamSummary) EffectiveFinalText() string {
+	if text := strings.TrimSpace(s.DeliveredFinalText); text != "" {
+		return text
+	}
+	return strings.TrimSpace(s.FinalText)
 }

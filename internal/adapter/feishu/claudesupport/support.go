@@ -82,6 +82,8 @@ type Service struct {
 	BackendClaude              string
 	// Plan mode
 	ResolvePlanFeedback  ResolvePlanFeedbackFunc
+	ClaimPendingReply    func(requestID string) bool
+	ReleasePendingReply  func(requestID string)
 	FinalizePendingReply FinalizePendingReplyFunc
 	CancelPending        CancelPendingFunc
 	RawCard              RawCardFunc
@@ -546,7 +548,13 @@ func (s *Service) CompletePlanModeText(feedback string, pending *state.PendingRe
 	if feedback == "" {
 		return fmt.Errorf("反馈不能为空")
 	}
+	if s.ClaimPendingReply != nil && !s.ClaimPendingReply(pending.ID) {
+		return nil
+	}
 	if err := s.ResolvePlanFeedback(pending.ID, feedback); err != nil {
+		if s.ReleasePendingReply != nil {
+			s.ReleasePendingReply(pending.ID)
+		}
 		return err
 	}
 	_ = s.FinalizePendingReply(pending)
@@ -576,7 +584,13 @@ func (s *Service) CompletePlanApprove(requestID, userID string) (*CardActionResu
 	if pending.OwnerUserID != "" && pending.OwnerUserID != userID {
 		return &CardActionResult{ToastContent: "你没有权限处理这个请求", ToastType: "warning"}, nil
 	}
+	if s.ClaimPendingReply != nil && !s.ClaimPendingReply(pending.ID) {
+		return &CardActionResult{ToastContent: "请求已被处理或正在处理中", ToastType: "warning"}, nil
+	}
 	if err := s.ResolvePlanFeedback(pending.ID, "Approve"); err != nil {
+		if s.ReleasePendingReply != nil {
+			s.ReleasePendingReply(pending.ID)
+		}
 		return &CardActionResult{ToastContent: "提交失败，请重试", ToastType: "warning"}, nil
 	}
 	_ = s.FinalizePendingReply(pending)
@@ -600,7 +614,13 @@ func (s *Service) CompletePlanReject(requestID, userID string, cancelFn func(pen
 	if pending.OwnerUserID != "" && pending.OwnerUserID != userID {
 		return &CardActionResult{ToastContent: "你没有权限处理这个请求", ToastType: "warning"}, nil
 	}
+	if s.ClaimPendingReply != nil && !s.ClaimPendingReply(pending.ID) {
+		return &CardActionResult{ToastContent: "请求已被处理或正在处理中", ToastType: "warning"}, nil
+	}
 	if err := cancelFn(pending); err != nil {
+		if s.ReleasePendingReply != nil {
+			s.ReleasePendingReply(pending.ID)
+		}
 		return &CardActionResult{ToastContent: "提交失败，请重试", ToastType: "warning"}, nil
 	}
 	_ = s.FinalizePendingReply(pending)

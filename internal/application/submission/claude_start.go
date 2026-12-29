@@ -127,7 +127,11 @@ func (s SubmissionQueueService) StartNextClaudeSubmissionWithFailureNoticeEx(ses
 		return err
 	}
 
-	updatedSess, turnID, err := s.startClaudeSubmissionAttempt(claude, sessionKey, sess, sub, claudeThreadID, prompt, steer)
+	claudePrompt := prompt
+	if prefix := s.teamPromptPrefix(sessionKey, claudeThreadID, sub); prefix != "" {
+		claudePrompt = prefix + "\n\n" + strings.TrimSpace(prompt)
+	}
+	updatedSess, turnID, err := s.startClaudeSubmissionAttempt(claude, sessionKey, sess, sub, claudeThreadID, claudePrompt, steer)
 	if errors.Is(err, backend.ErrModelConfigApply) {
 		if _, _, rollbackErr := s.rollbackClaudeSubmissionStartState(sessionKey, sub, turnID, true); rollbackErr != nil {
 			return rollbackErr
@@ -173,7 +177,11 @@ func (s SubmissionQueueService) StartNextClaudeSubmissionWithFailureNoticeEx(ses
 			if sub == nil {
 				err = fmt.Errorf("submission disappeared during Claude retry")
 			} else {
-				updatedSess, turnID, err = s.startClaudeSubmissionAttempt(claude, sessionKey, sess, sub, claudeThreadID, prompt, steer)
+				retryPrompt := prompt
+				if prefix := s.teamPromptPrefix(sessionKey, claudeThreadID, sub); prefix != "" {
+					retryPrompt = prefix + "\n\n" + strings.TrimSpace(prompt)
+				}
+				updatedSess, turnID, err = s.startClaudeSubmissionAttempt(claude, sessionKey, sess, sub, claudeThreadID, retryPrompt, steer)
 			}
 		}
 	}

@@ -112,6 +112,8 @@ func BuildServerRequests(inputs ServerRequestInputs) *serverrequest.Service {
 		},
 
 		// Root service delegation
+		ClaimPendingReply:   inputs.PendingReplies.Claim,
+		ReleasePendingReply: inputs.PendingReplies.ReleaseClaim,
 		FinalizePendingReply: func(pending *state.PendingRequest) *state.PendingRequest {
 			return inputs.PendingReplies.Finalize(pending)
 		},

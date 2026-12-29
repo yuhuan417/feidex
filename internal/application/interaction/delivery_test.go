@@ -125,7 +125,7 @@ func TestDeliveryLinkRepairDoesNotSendAgain(t *testing.T) {
 	}
 }
 func TestTerminalDeliveryNeverReopensRequest(t *testing.T) {
-	for _, status := range []string{"replied", "resolved", "expired"} {
+	for _, status := range []string{"replying", "replied", "resolved", "expired"} {
 		t.Run(status, func(t *testing.T) {
 			repo := &deliveryRepository{req: &domain.PendingRequest{ID: "request-1", Status: status}}
 			presenter := &deliveryPresenter{}
@@ -134,6 +134,52 @@ func TestTerminalDeliveryNeverReopensRequest(t *testing.T) {
 			}
 			if presenter.calls != 0 || repo.req.Status != status {
 				t.Fatal("terminal request reopened")
+			}
+		})
+	}
+}
+func TestDeferredDeliveryThenEscalationPreservesIdentity(t *testing.T) {
+	repo := &deliveryRepository{}
+	presenter := &deliveryPresenter{}
+	svc := DeliveryService{Repository: repo}
+
+	deferred := deliveryInput()
+	deferred.DeferredCard = true
+	if err := svc.Open(context.Background(), deferred, nil); err != nil {
+		t.Fatalf("deferred open failed: %v", err)
+	}
+	if repo.req == nil || repo.req.Status != "pending" || repo.req.FeishuMsgID != "" || presenter.calls != 0 {
+		t.Fatalf("unexpected deferred state: req=%+v calls=%d", repo.req, presenter.calls)
+	}
+	before := *repo.req
+
+	escalated := deliveryInput()
+	escalated.TTL = time.Hour
+	escalated.Request.PayloadJSON = "should-not-replace"
+	if err := svc.Open(context.Background(), escalated, presenter); err != nil {
+		t.Fatalf("escalated open failed: %v", err)
+	}
+	if presenter.calls != 1 || repo.req.FeishuMsgID != "card-1" || repo.req.CreatedAt != before.CreatedAt || repo.req.ExpiresAt != before.ExpiresAt || repo.req.PayloadJSON != before.PayloadJSON {
+		t.Fatalf("escalation mutated identity: req=%+v before=%+v calls=%d", repo.req, before, presenter.calls)
+	}
+}
+func TestDeferredDeliveryAlreadyClaimedDoesNotSendCard(t *testing.T) {
+	for _, status := range []string{"replying", "replied", "resolved"} {
+		t.Run(status, func(t *testing.T) {
+			repo := &deliveryRepository{}
+			presenter := &deliveryPresenter{}
+			svc := DeliveryService{Repository: repo}
+			deferred := deliveryInput()
+			deferred.DeferredCard = true
+			if err := svc.Open(context.Background(), deferred, nil); err != nil {
+				t.Fatal(err)
+			}
+			repo.req.Status = status
+			if err := svc.Open(context.Background(), deliveryInput(), presenter); err != nil {
+				t.Fatal(err)
+			}
+			if presenter.calls != 0 {
+				t.Fatalf("expected 0 card sends when status=%s, got %d", status, presenter.calls)
 			}
 		})
 	}

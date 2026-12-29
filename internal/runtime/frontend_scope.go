@@ -17,6 +17,7 @@ type FrontendScope struct {
 	ConfigMutex     *sync.RWMutex
 	Frontend        config.ResolvedFrontend
 	FeishuTransport any
+	TeamHub         any
 	RuntimeOwner    *FrontendOwner
 	StartedAt       time.Time
 }

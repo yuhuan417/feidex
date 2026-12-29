@@ -44,7 +44,7 @@ func groupAnnouncementRefreshDependenciesForTest(a *Frontend) GroupAnnouncementR
 	return GroupAnnouncementRefreshDependencies{
 		FrontendID: a.FrontendID(), Feishu: a.Feishu(), Config: a.Config(), ConfigMu: a.ConfigMu(),
 		FrontendConfigIndex: a.frontendConfigIndex, RuntimeOwner: a.runtimeOwner,
-		Announcements: a.bindings.Announcements, AnnouncementQuery: a.bindings.AnnouncementQuery, ConversationQuery: a.bindings.ConversationQuery,
+		Announcements: a.bindings.Announcements, AnnouncementQuery: a.bindings.AnnouncementQuery, ConversationQuery: a.bindings.ConversationQuery, Team: a.bindings.Team,
 	}
 }
 
@@ -53,7 +53,7 @@ func refreshGroupAnnouncementForTest(ctx context.Context, a *Frontend, chatID st
 }
 
 func groupAnnouncementCommonStatusForTest(a *Frontend, updatedAt time.Time) groupAnnouncementStatus {
-	return buildGroupAnnouncementCommonStatus(a.feishu, updatedAt)
+	return buildGroupAnnouncementCommonStatus(a.feishu, a.bindings.Team, "", updatedAt)
 }
 
 func newGroupAnnouncementStore(t *testing.T) *state.Store {

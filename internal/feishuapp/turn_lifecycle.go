@@ -134,6 +134,7 @@ type TurnPortInputs struct {
 	GoalContinuation  *goal.Service
 	PlanMode          *planmode.Dependencies
 	AnnouncementQuery announcement.Query
+	Team              applicationturn.TeamObserver
 	AsyncRunner       func(func())
 }
 
@@ -159,6 +160,6 @@ func TurnPorts(inputs TurnPortInputs) applicationturn.Dependencies {
 			}
 			owner.Lifecycle.Run(func() { runSessionOnActor(runtimeDeps.sessionActors, sessionKey, fn) }, inputs.AsyncRunner)
 		}, Continuations: turnContinuationPort{compaction: inputs.Compaction, goal: inputs.GoalContinuation, plan: inputs.PlanMode},
-		Delivery: turnDeliveryPort{state: state, replyChunks: outboundCards.replyChunks}, Diagnostics: turnDiagnosticsPort{},
+		Delivery: turnDeliveryPort{state: state, replyChunks: outboundCards.replyChunks}, Diagnostics: turnDiagnosticsPort{}, Team: inputs.Team,
 	}
 }

@@ -20,6 +20,10 @@ type groupMessagePolicyConfigurer interface {
 }
 
 func configureGroupMessagePolicy(client FeishuClient, groupMessages routing.GroupMessages) {
+	configureGroupMessagePolicyWithTeam(client, groupMessages, nil)
+}
+
+func configureGroupMessagePolicyWithTeam(client FeishuClient, groupMessages routing.GroupMessages, team *TeamService) {
 	if client == nil {
 		return
 	}
@@ -28,6 +32,9 @@ func configureGroupMessagePolicy(client FeishuClient, groupMessages routing.Grou
 		return
 	}
 	configurer.SetGroupMessagePolicy(func(input feishu.GroupMessagePolicyInput) bool {
+		if team != nil {
+			team.ObserveGroupMessageMentions(input)
+		}
 		return shouldDeliverGroupMessageToApp(groupMessages, input)
 	})
 }

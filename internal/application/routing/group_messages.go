@@ -29,11 +29,19 @@ func (s GroupMessages) Facts(input GroupMessage) domain.GroupMessageInput {
 			linked = true
 		}
 	}
+	selfOpenID := strings.TrimSpace(s.SelfOpenID())
+	teamStartForOther := false
+	if leadOpenID, ok := domain.ParseTeamStartCommand(input.Text, input.MentionedOpenIDs); ok {
+		teamStartForOther = selfOpenID == "" || selfOpenID != strings.TrimSpace(leadOpenID)
+	}
 	return domain.GroupMessageInput{
 		MentionAll: input.MentionAll, MentionedAny: input.MentionedAny || len(input.MentionedOpenIDs) > 0,
-		MentionedSelf: domain.MentionsSelf(s.SelfOpenID(), input.MentionedOpenIDs, input.MentionedSelf),
-		InReplyChain:  strings.TrimSpace(input.RootMessageID) != "" || strings.TrimSpace(input.ParentMessageID) != "",
-		HasLocalLink:  linked, HasPrimaryState: primary != nil, IsPrimary: primary != nil && primary.Enabled,
+		MentionedSelf:     domain.MentionsSelf(selfOpenID, input.MentionedOpenIDs, input.MentionedSelf),
+		InReplyChain:      strings.TrimSpace(input.RootMessageID) != "" || strings.TrimSpace(input.ParentMessageID) != "",
+		HasLocalLink:      linked,
+		HasPrimaryState:   primary != nil,
+		IsPrimary:         primary != nil && primary.Enabled,
+		TeamStartForOther: teamStartForOther,
 	}
 }
 

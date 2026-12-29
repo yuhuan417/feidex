@@ -35,6 +35,11 @@ type Submission struct {
 	ReviewCommitSHA      string                     `json:"review_commit_sha,omitempty"`
 	ReviewCommitTitle    string                     `json:"review_commit_title,omitempty"`
 	ReviewInstructions   string                     `json:"review_instructions,omitempty"`
+	TeamTaskID           string                     `json:"team_task_id,omitempty"`
+	TeamChatID           string                     `json:"team_chat_id,omitempty"`
+	TeamRound            int                        `json:"team_round,omitempty"`
+	TeamSenderFrontendID string                     `json:"team_sender_frontend_id,omitempty"`
+	TeamFreshSession     bool                       `json:"team_fresh_session,omitempty"`
 	Status               string                     `json:"status"`
 	WaitedInQueue        bool                       `json:"waited_in_queue,omitempty"`
 	StartNoticeSent      bool                       `json:"start_notice_sent,omitempty"`

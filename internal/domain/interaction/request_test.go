@@ -4,7 +4,22 @@ import "testing"
 
 func TestReplyAndResolutionAreSeparateTransitions(t *testing.T) {
 	req := Request{ID: "r1", Kind: "command", Status: "pending", ThreadID: "thread", TurnID: "turn"}
-	replied := req.ReplyAccepted()
+	claimed, ok := req.ClaimForReply()
+	if !ok || claimed.Status != "replying" || !IsPendingRequestOpen(claimed.Status) {
+		t.Fatalf("claim transition = %+v, ok=%v", claimed, ok)
+	}
+	if _, ok := claimed.ClaimForReply(); ok {
+		t.Fatal("duplicate claim must fail")
+	}
+	released, ok := claimed.ReleaseReplyClaim()
+	if !ok || released.Status != "pending" {
+		t.Fatalf("release transition = %+v, ok=%v", released, ok)
+	}
+	reclaimed, ok := released.ClaimForReply()
+	if !ok {
+		t.Fatal("reclaim after release must succeed")
+	}
+	replied := reclaimed.ReplyAccepted()
 	if replied.Status != "replied" || !IsPendingRequestOpen(replied.Status) {
 		t.Fatalf("reply transition = %+v", replied)
 	}

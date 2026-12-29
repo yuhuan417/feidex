@@ -476,3 +476,45 @@ func TestGroupWorkspaceCloneMenuActionOpensCloneForm(t *testing.T) {
 		t.Fatalf("missing workspace_clone pending request: %+v", a.State().PendingRequests())
 	}
 }
+
+func TestMultiMentionTeamStartRoutesOnlyToLeadFrontend(t *testing.T) {
+	store, err := state.Open(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatalf("state.Open() error = %v", err)
+	}
+	cfg := config.Default()
+	leadFeishu := &fakeFeishuClient{botOpenID: "ou_agy"}
+	workerFeishu := &fakeFeishuClient{botOpenID: "ou_dsh"}
+	leadApp := prepareTestApp(&Frontend{cfg: cfg, store: store, frontendID: "bot-agy", feishu: leadFeishu})
+	workerApp := prepareTestApp(&Frontend{cfg: cfg, store: store, frontendID: "bot-dsh", feishu: workerFeishu})
+
+	input := feishu.GroupMessagePolicyInput{
+		ChatID:           "chat-team",
+		Text:             "/team start @AGY @DSH",
+		MentionedOpenIDs: []string{"ou_agy", "ou_dsh"},
+		MentionedAny:     true,
+	}
+	leadIn := input
+	leadIn.MentionedSelf = true
+	workerIn := input
+	workerIn.MentionedSelf = true
+
+	if !shouldDeliverGroupMessageToApp(leadApp.bindings.GroupMessages, leadIn) {
+		t.Fatal("lead frontend must receive multi-mention /team start")
+	}
+	if shouldDeliverGroupMessageToApp(workerApp.bindings.GroupMessages, workerIn) {
+		t.Fatal("non-lead frontend must drop multi-mention /team start")
+	}
+	if routerDropsGroupMessage(leadApp.bindings.GroupMessages, &feishu.InboundMessage{
+		MessageID: "m1", ChatID: "chat-team", ChatType: "group", Text: input.Text,
+		MentionedOpenIDs: input.MentionedOpenIDs, MentionedAny: true, MentionedSelf: true,
+	}) {
+		t.Fatal("lead router must accept multi-mention /team start")
+	}
+	if !routerDropsGroupMessage(workerApp.bindings.GroupMessages, &feishu.InboundMessage{
+		MessageID: "m1", ChatID: "chat-team", ChatType: "group", Text: input.Text,
+		MentionedOpenIDs: input.MentionedOpenIDs, MentionedAny: true, MentionedSelf: true,
+	}) {
+		t.Fatal("worker router must drop multi-mention /team start")
+	}
+}

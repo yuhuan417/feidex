@@ -59,6 +59,7 @@ type SessionDeps struct {
 	ResolveDesiredPermission func(sessionKey string) string
 	AcknowledgeModelConfig   func(sessionKey string, snap domainmodelconfig.Snapshot, applyErr string)
 	LookupSubmission         func(submissionID string) *domainsubmission.Submission
+	PrepareMCPServers        func(sessionKey string) []any
 }
 
 type Deps struct {
@@ -589,10 +590,11 @@ func (s *Service) EnsureSession(ctx context.Context, sessionKey string, ws *conf
 		meta          *agyrpc.SessionMeta
 	)
 
+	mcpServers := s.prepareMCPServers(sessionKey)
 	if sessionID == "" {
 		newRes, err := client.SessionNew(ctx, agyrpc.SessionNewParams{
 			CWD:        cwd,
-			MCPServers: []any{},
+			MCPServers: mcpServers,
 		})
 		if err != nil {
 			return "", err
@@ -606,7 +608,7 @@ func (s *Service) EnsureSession(ctx context.Context, sessionKey string, ws *conf
 		resumeRes, err := client.SessionResume(ctx, agyrpc.SessionResumeParams{
 			SessionID:  sessionID,
 			CWD:        cwd,
-			MCPServers: []any{},
+			MCPServers: mcpServers,
 		})
 		if err != nil {
 			// Fallback to session/load (suppressing replay notifications).
@@ -616,7 +618,7 @@ func (s *Service) EnsureSession(ctx context.Context, sessionKey string, ws *conf
 			loadRes, loadErr := client.SessionLoad(ctx, agyrpc.SessionLoadParams{
 				SessionID:  sessionID,
 				CWD:        cwd,
-				MCPServers: []any{},
+				MCPServers: mcpServers,
 			})
 			s.mu.Lock()
 			delete(s.replaySuppress, sessionID)
@@ -661,6 +663,39 @@ func (s *Service) EnsureSession(ctx context.Context, sessionKey string, ws *conf
 
 	s.applyDesiredConfig(ctx, client, sessionKey, resolvedID, modelRef)
 	return resolvedID, nil
+}
+
+func (s *Service) prepareMCPServers(sessionKey string) []any {
+	if s.deps.Session.PrepareMCPServers != nil {
+		if servers := s.deps.Session.PrepareMCPServers(strings.TrimSpace(sessionKey)); len(servers) > 0 {
+			return servers
+		}
+	}
+	return []any{}
+}
+
+// RefreshSessionMCP closes an idle cached ACP session so the next turn
+// transparently resumes it with freshly computed MCP server entries.
+func (s *Service) RefreshSessionMCP(ctx context.Context, sessionKey string) {
+	sessionKey = strings.TrimSpace(sessionKey)
+	if sessionKey == "" {
+		return
+	}
+	s.mu.Lock()
+	st, ok := s.sessionsByKey[sessionKey]
+	if !ok || st == nil || st.SessionID == "" || strings.TrimSpace(st.ActiveTurnID) != "" {
+		s.mu.Unlock()
+		return
+	}
+	client := s.client
+	sessionID := st.SessionID
+	delete(s.sessionsByKey, sessionKey)
+	delete(s.sessionKeyByID, sessionID)
+	s.mu.Unlock()
+
+	if client != nil {
+		_ = client.SessionClose(ctx, sessionID)
+	}
 }
 
 func (s *Service) applySessionMetadataLocked(st *sessionState, models *agyrpc.ModelsState, modes *agyrpc.ModesState, configOptions []agyrpc.ConfigOption, meta *agyrpc.SessionMeta) {

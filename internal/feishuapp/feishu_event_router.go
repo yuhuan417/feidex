@@ -95,14 +95,16 @@ func routerDropsGroupMessage(groupMessages routing.GroupMessages, msg *feishu.In
 	if msg.MentionAll {
 		return false
 	}
-	return !shouldAcceptGroupMessage(
-		groupMessages,
-		msg.ChatID,
-		application.GroupPolicyRootMessageID(msg.MessageID, msg.RootMessageID, msg.ParentMessageID),
-		msg.ParentMessageID,
-		msg.MentionedSelf,
-		msg.MentionedAny || len(msg.MentionedOpenIDs) > 0,
-	)
+	return !groupMessages.Accept(routing.GroupMessage{
+		ChatID:           msg.ChatID,
+		RootMessageID:    application.GroupPolicyRootMessageID(msg.MessageID, msg.RootMessageID, msg.ParentMessageID),
+		ParentMessageID:  msg.ParentMessageID,
+		Text:             msg.Text,
+		MentionedOpenIDs: msg.MentionedOpenIDs,
+		MentionAll:       msg.MentionAll,
+		MentionedSelf:    msg.MentionedSelf,
+		MentionedAny:     msg.MentionedAny || len(msg.MentionedOpenIDs) > 0,
+	})
 }
 
 func (r *feishuEventRouter) handleRecall(recall *feishu.MessageRecall) {

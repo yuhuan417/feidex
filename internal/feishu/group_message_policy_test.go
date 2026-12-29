@@ -3,6 +3,7 @@ package feishu
 import (
 	"testing"
 
+	"feidex/internal/application"
 	"feidex/internal/config"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 )
@@ -175,5 +176,84 @@ func TestConvertMessageSynthesizesEmptyOtherBotMentionForGroupPolicy(t *testing.
 	}
 	if captured.Text != "/primary on" || captured.MentionedSelf || len(captured.MentionedOpenIDs) != 1 || captured.MentionedOpenIDs[0] != otherBotID {
 		t.Fatalf("group policy input(empty other-bot mention) = %+v, want primary handoff", captured)
+	}
+}
+
+func TestMentionedOpenIDsSortedByTextOrder(t *testing.T) {
+	k1, k2 := "@_user_1", "@_user_2"
+	id1, id2 := "ou_lead", "ou_worker"
+	mentions := []*larkim.MentionEvent{
+		// Deliberately reversed compared to appearance in raw text.
+		{Key: &k2, Id: &larkim.UserId{OpenId: &id2}},
+		{Key: &k1, Id: &larkim.UserId{OpenId: &id1}},
+	}
+	got := mentionedOpenIDsInText("/team start @_user_1 @_user_2", mentions)
+	if len(got) != 2 || got[0] != "ou_lead" || got[1] != "ou_worker" {
+		t.Fatalf("mentionedOpenIDsInText() = %v, want [ou_lead ou_worker]", got)
+	}
+}
+
+func TestMentionsInTextAndConvertMessagePopulateMentions(t *testing.T) {
+	a := New(config.FeishuConfig{})
+	a.botOpenID = "ou_lead"
+	var captured GroupMessagePolicyInput
+	a.SetGroupMessagePolicy(func(input GroupMessagePolicyInput) bool {
+		captured = input
+		return true
+	})
+
+	msgType := "text"
+	chatType := "group"
+	messageID := "msg-team-start"
+	chatID := "chat-team"
+	userID := "user-1"
+	k1, k2 := "@_user_1", "@_user_2"
+	id1, id2 := "ou_lead", "ou_worker_in_lead"
+	u1, u2 := "on_lead", "on_worker"
+	n1, n2 := "agy", "dsh"
+	content := `{"text":"/team start @_user_1 @_user_2"}`
+
+	got := a.convertMessage(&larkim.P2MessageReceiveV1{
+		Event: &larkim.P2MessageReceiveV1Data{
+			Sender: &larkim.EventSender{SenderId: &larkim.UserId{OpenId: &userID}},
+			Message: &larkim.EventMessage{
+				MessageId:   &messageID,
+				ChatId:      &chatID,
+				ChatType:    &chatType,
+				MessageType: &msgType,
+				Content:     &content,
+				Mentions: []*larkim.MentionEvent{
+					// Reversed order to verify stable sorting by text offset.
+					{Key: &k2, Name: &n2, Id: &larkim.UserId{OpenId: &id2, UnionId: &u2}},
+					{Key: &k1, Name: &n1, Id: &larkim.UserId{OpenId: &id1, UnionId: &u1}},
+				},
+			},
+		},
+	})
+	if got == nil {
+		t.Fatal("convertMessage() returned nil")
+	}
+	if captured.MessageID != messageID {
+		t.Fatalf("captured.MessageID = %q, want %q", captured.MessageID, messageID)
+	}
+	for _, tc := range []struct {
+		label string
+		got   []application.Mention
+	}{
+		{"policy input", captured.Mentions},
+		{"inbound message", got.Mentions},
+	} {
+		if len(tc.got) != 2 {
+			t.Fatalf("%s Mentions len = %d, want 2: %+v", tc.label, len(tc.got), tc.got)
+		}
+		if tc.got[0] != (application.Mention{Key: "@_user_1", OpenID: "ou_lead", UnionID: "on_lead", Name: "agy"}) {
+			t.Fatalf("%s Mentions[0] = %+v", tc.label, tc.got[0])
+		}
+		if tc.got[1] != (application.Mention{Key: "@_user_2", OpenID: "ou_worker_in_lead", UnionID: "on_worker", Name: "dsh"}) {
+			t.Fatalf("%s Mentions[1] = %+v", tc.label, tc.got[1])
+		}
+	}
+	if len(got.MentionedOpenIDs) != 2 || got.MentionedOpenIDs[0] != "ou_lead" || got.MentionedOpenIDs[1] != "ou_worker_in_lead" {
+		t.Fatalf("MentionedOpenIDs = %v, want [ou_lead ou_worker_in_lead]", got.MentionedOpenIDs)
 	}
 }

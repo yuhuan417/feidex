@@ -194,3 +194,95 @@ func TestTurnStreamLifecycleDeliversItemCardsWithoutStoringAccumulation(t *testi
 		t.Fatalf("reply cards = %d, want plan + item cards", len(ff.replyCards))
 	}
 }
+
+func TestFlushTurnStreamRetainsDeliveredFinalTextWithoutDuplicateFinalCard(t *testing.T) {
+	a, ff, _ := newTestApp(t)
+	sub := seedActiveSubmission(t, a, "sess-1", "thread-1", "turn-final")
+
+	a.bindings.TurnPresentation.NoteTurnStarted("sess-1", sub)
+	a.bindings.TurnPresentation.CompleteTurnItem(context.Background(), "thread-1", "turn-final", "msg-final", turnitem.NewProtocolItemWithID("msg-final", map[string]any{
+		"type":  "agent_message",
+		"phase": "final_answer",
+		"text":  "done with changes",
+	}))
+	cardsAfterItem := len(ff.replyCards)
+
+	result := a.bindings.TurnPresentation.FlushTurnStream(context.Background(), "thread-1", "turn-final")
+	if !result.SawFinal {
+		t.Fatalf("SawFinal = false, want true (%+v)", result)
+	}
+	if result.FinalText != "" {
+		t.Fatalf("FinalText = %q, want empty when SawFinal is true", result.FinalText)
+	}
+	if result.DeliveredFinalText != "done with changes" {
+		t.Fatalf("DeliveredFinalText = %q, want %q", result.DeliveredFinalText, "done with changes")
+	}
+	if got := result.EffectiveFinalText(); got != "done with changes" {
+		t.Fatalf("EffectiveFinalText() = %q, want %q", got, "done with changes")
+	}
+
+	// Verify FinishTurn does not send a second final card when SawFinal is true.
+	sub2 := seedActiveSubmission(t, a, "sess-1", "thread-1", "turn-final-2")
+	a.bindings.TurnPresentation.NoteTurnStarted("sess-1", sub2)
+	a.bindings.TurnPresentation.CompleteTurnItem(context.Background(), "thread-1", "turn-final-2", "msg-final-2", turnitem.NewProtocolItemWithID("msg-final-2", map[string]any{
+		"type":  "agent_message",
+		"phase": "final_answer",
+		"text":  "single delivery only",
+	}))
+	cardsBeforeFinish := len(ff.replyCards)
+	a.bindings.Turns.FinishTurn("thread-1", "turn-final-2", "completed")
+	if got := len(ff.replyCards); got != cardsBeforeFinish {
+		t.Fatalf("FinishTurn sent duplicate final card: before=%d after=%d", cardsBeforeFinish, got)
+	}
+	if cardsAfterItem == 0 {
+		t.Fatal("expected final answer item card to be sent")
+	}
+}
+
+func TestFlushTurnStreamKeepsCandidateSeparateFromDeliveredFinalText(t *testing.T) {
+	a, _, _ := newTestApp(t)
+	sub := seedActiveSubmission(t, a, "sess-1", "thread-1", "turn-cand")
+
+	a.bindings.TurnPresentation.NoteTurnStarted("sess-1", sub)
+	a.bindings.TurnPresentation.CompleteTurnItem(context.Background(), "thread-1", "turn-cand", "msg-cand", turnitem.NewProtocolItemWithID("msg-cand", map[string]any{
+		"type": "agent_message",
+		"text": "candidate reply",
+	}))
+
+	result := a.bindings.TurnPresentation.FlushTurnStream(context.Background(), "thread-1", "turn-cand")
+	if result.SawFinal {
+		t.Fatalf("SawFinal = true, want false (%+v)", result)
+	}
+	if result.DeliveredFinalText != "" {
+		t.Fatalf("DeliveredFinalText = %q, want empty", result.DeliveredFinalText)
+	}
+	if result.FinalText != "candidate reply" {
+		t.Fatalf("FinalText = %q, want %q", result.FinalText, "candidate reply")
+	}
+	if got := result.EffectiveFinalText(); got != "candidate reply" {
+		t.Fatalf("EffectiveFinalText() = %q, want %q", got, "candidate reply")
+	}
+}
+
+func TestFlushTurnStreamRetainsRecordedClaudeDeliveredFinalText(t *testing.T) {
+	a, _, _ := newTestApp(t)
+	sub := seedActiveSubmission(t, a, "sess-1", "thread-1", "turn-claude")
+
+	a.bindings.TurnPresentation.NoteTurnStarted("sess-1", sub)
+	a.bindings.TurnPresentation.RecordDeliveredFinalText("turn-claude", "claude final output")
+	a.bindings.TurnPresentation.MarkStreamFinal("turn-claude")
+
+	result := a.bindings.TurnPresentation.FlushTurnStream(context.Background(), "thread-1", "turn-claude")
+	if !result.SawFinal {
+		t.Fatalf("SawFinal = false, want true (%+v)", result)
+	}
+	if result.FinalText != "" {
+		t.Fatalf("FinalText = %q, want empty when SawFinal is true", result.FinalText)
+	}
+	if result.DeliveredFinalText != "claude final output" {
+		t.Fatalf("DeliveredFinalText = %q, want %q", result.DeliveredFinalText, "claude final output")
+	}
+	if got := result.EffectiveFinalText(); got != "claude final output" {
+		t.Fatalf("EffectiveFinalText() = %q, want %q", got, "claude final output")
+	}
+}

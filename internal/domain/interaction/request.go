@@ -14,6 +14,26 @@ type Request struct {
 	TurnID     string
 }
 
+// ClaimForReply atomically reserves a pending request so concurrent callers
+// (Lead decision, human card click, timeout escalation) never double-reply.
+func (r Request) ClaimForReply() (Request, bool) {
+	if strings.TrimSpace(r.Status) != "pending" {
+		return r, false
+	}
+	r.Status = "replying"
+	return r, true
+}
+
+// ReleaseReplyClaim rolls a failed backend reply claim back to pending so a
+// retry or escalation can proceed safely.
+func (r Request) ReleaseReplyClaim() (Request, bool) {
+	if strings.TrimSpace(r.Status) != "replying" {
+		return r, false
+	}
+	r.Status = "pending"
+	return r, true
+}
+
 // ReplyAccepted records a successful reply. Backend-resolved requests remain
 // open until a separate authoritative resolution event arrives.
 func (r Request) ReplyAccepted() Request {

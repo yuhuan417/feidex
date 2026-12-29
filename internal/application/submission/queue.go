@@ -80,7 +80,9 @@ type Dependencies struct {
 	PlanConfirmation                   interface {
 		Invalidate(string) (*domaininteraction.PendingRequest, error)
 	}
-	PlanExpired func(context.Context, *domaininteraction.PendingRequest)
+	PlanExpired       func(context.Context, *domaininteraction.PendingRequest)
+	PrepareTeamPrompt func(sessionKey, threadID string, sub *domainsubmission.Submission) string
+	ResetFreshSession func(sessionKey string)
 }
 
 func runSessionAsync(deps Dependencies, sessionKey string, fn func()) {
@@ -653,6 +655,20 @@ func (s SubmissionQueueService) StartNextSubmissionWithFailureNotice(sessionKey 
 		if sess == nil {
 			return fmt.Errorf("session %q disappeared after dequeue", sessionKey)
 		}
+		if sub.TeamFreshSession {
+			conversation.ClearThreadContext(sess)
+			if updated, updateErr := appState.UpdateSession(sessionKey, func(current *conversation.Session) {
+				if current != nil {
+					conversation.ClearThreadContext(current)
+				}
+			}); updateErr == nil && updated != nil {
+				sess = updated
+			}
+			a.LiveThread.ClearSessionLiveThread(sessionKey)
+			if a.ResetFreshSession != nil {
+				a.ResetFreshSession(sessionKey)
+			}
+		}
 		slog.Debug("startNextSubmission picked",
 			"session_key", sessionKey,
 			"submission_id", sub.ID,
@@ -1067,7 +1083,13 @@ func (s SubmissionQueueService) StartNextCodexSubmissionWithFailureNotice(sessio
 	if a.IsReviewSubmission(sub) {
 		turnID, turnErr = a.StartSubmissionReview(turnCtx, threadID, sub)
 	} else {
-		turnID, turnErr = a.StartSubmissionTurn(turnCtx, sessionKey, threadID, sub, ws.Cwd, settings.ApprovalPolicy, settings.SandboxMode, settings.ServiceTier, effectiveModel, effectiveReasoningEffort, settings.MultiAgentMode)
+		turnSub := sub
+		if prefix := s.teamPromptPrefix(sessionKey, threadID, sub); prefix != "" {
+			copied := *sub
+			copied.InputText = prefix + "\n\n" + strings.TrimSpace(sub.InputText)
+			turnSub = &copied
+		}
+		turnID, turnErr = a.StartSubmissionTurn(turnCtx, sessionKey, threadID, turnSub, ws.Cwd, settings.ApprovalPolicy, settings.SandboxMode, settings.ServiceTier, effectiveModel, effectiveReasoningEffort, settings.MultiAgentMode)
 	}
 	turnCancel()
 
@@ -1220,4 +1242,106 @@ func (s SubmissionQueueService) StartQueuedSubmission(key string, sess *conversa
 		}
 	}
 	return s.StartNextCodexSubmissionWithFailureNotice(key, sess, sub, ws, notify)
+}
+
+func (s SubmissionQueueService) teamPromptPrefix(sessionKey, threadID string, sub *domainsubmission.Submission) string {
+	if s.Deps.PrepareTeamPrompt == nil || sub == nil || strings.TrimSpace(sub.Kind) == "team_task" {
+		return ""
+	}
+	return strings.TrimSpace(s.Deps.PrepareTeamPrompt(strings.TrimSpace(sessionKey), strings.TrimSpace(threadID), sub))
+}
+
+// EnqueueTeamSubmission enqueues a synthetic Agent Team task or callback
+// submission through the standard serialized session queue without running
+// human inbound attachment/skill parsing.
+func (s SubmissionQueueService) EnqueueTeamSubmission(sub *domainsubmission.Submission) (string, error) {
+	if sub == nil {
+		return "", fmt.Errorf("nil team submission")
+	}
+	sessionKey := strings.TrimSpace(sub.SessionKey)
+	if sessionKey == "" {
+		return "", fmt.Errorf("empty team submission session key")
+	}
+	if strings.TrimSpace(sub.WorkspaceID) == "" {
+		return "", fmt.Errorf("workspace is required for team submission")
+	}
+	a := s.Deps
+	appState := a.AppState
+	newSession := func() *conversation.Session {
+		return &conversation.Session{
+			Key:           sessionKey,
+			BindingID:     strings.TrimSpace(sub.BindingID),
+			WorkspaceID:   strings.TrimSpace(sub.WorkspaceID),
+			ChatID:        strings.TrimSpace(sub.ChatID),
+			ChatType:      "group",
+			RootMessageID: firstNonEmpty(strings.TrimSpace(sub.TriggerMessageID), strings.TrimSpace(sub.ChatID)),
+			Status:        conversation.SessionStatusIdle.String(),
+		}
+	}
+	sess := appState.Session(sessionKey)
+	if sess == nil {
+		sess = newSession()
+	}
+	autoRetryBlocked := s.hasAutoRetryWorkAhead(appState, sess)
+	serialBindingBlocked := s.hasSerialBindingWorkAhead(appState, sess)
+	mode := a.ConfiguredInflightMode()
+	var (
+		hasInFlight               bool
+		queueLenBefore            int
+		allowsAdditional          bool
+		backgroundWorkflowBlocked bool
+		shouldAttemptStart        bool
+		willWaitInQueue           bool
+	)
+	updatedSess, err := updateOrCreateSession(appState, sessionKey, newSession, func(current *conversation.Session) {
+		if current == nil {
+			return
+		}
+		current.OwnerUserID = ""
+		if strings.TrimSpace(current.BindingID) == "" && strings.TrimSpace(sub.BindingID) != "" {
+			current.BindingID = strings.TrimSpace(sub.BindingID)
+		}
+		if strings.TrimSpace(current.WorkspaceID) == "" {
+			current.WorkspaceID = strings.TrimSpace(sub.WorkspaceID)
+		}
+		hasInFlight = conversation.HasInFlightSubmission(current)
+		queueLenBefore = len(current.Queue)
+		allowsAdditional = a.InflightAllowsAdditional(mode) && serialGroupExecutionKey(current) == ""
+		backgroundWorkflowBlocked = conversation.HasBackgroundWorkflow(current)
+		shouldAttemptStart = !backgroundWorkflowBlocked && !autoRetryBlocked && !serialBindingBlocked && (!hasInFlight || allowsAdditional)
+		willWaitInQueue = queueLenBefore > 0 || backgroundWorkflowBlocked || autoRetryBlocked || serialBindingBlocked || (hasInFlight && !allowsAdditional)
+		if willWaitInQueue && !backgroundWorkflowBlocked {
+			current.Status = conversation.SessionStatusQueued.String()
+		}
+	})
+	if err != nil {
+		return "", err
+	}
+	_ = updatedSess
+	if strings.TrimSpace(sub.Status) == "" {
+		sub.Status = domainsubmission.SubmissionStatusQueued.String()
+	}
+	sub.WaitedInQueue = willWaitInQueue
+	id, err := appState.CreateSubmission(sub)
+	if err != nil {
+		return "", err
+	}
+	sub.ID = id
+	if strings.TrimSpace(sub.Kind) == "team_approval" {
+		if pq, ok := appState.(interface{ QueueSubmissionPriority(string, string) error }); ok {
+			if err := pq.QueueSubmissionPriority(sessionKey, id); err != nil {
+				return "", err
+			}
+		} else if err := appState.QueueSubmission(sessionKey, id); err != nil {
+			return "", err
+		}
+	} else if err := appState.QueueSubmission(sessionKey, id); err != nil {
+		return "", err
+	}
+	if shouldAttemptStart {
+		runSessionAsync(a, sessionKey, func() {
+			s.StartNextSubmissionAsync(sessionKey, "teamEnqueue")
+		})
+	}
+	return id, nil
 }

@@ -41,6 +41,8 @@ func (s CommandSpec) Matches(kind string, fields []string) bool {
 		return ExactOrSingleArgCommand(fields, "on", "off")
 	case "goal":
 		return MatchGoalCommand(fields)
+	case "team":
+		return MatchTeamCommand(fields)
 	case "history":
 		return MatchHistoryCommand(fields)
 	case "skills":

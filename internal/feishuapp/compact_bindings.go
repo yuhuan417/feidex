@@ -29,10 +29,15 @@ func (s compactSessionStoreAdapter) SaveSession(sess *conversation.Session) erro
 	return s.Save(sess)
 }
 
-func CompactionPorts(contextFn func() context.Context, st *appstate.Store, owner *frontendruntime.FrontendOwner, frontendID string, noticesEnabled bool) compaction.Dependencies {
+func CompactionPorts(contextFn func() context.Context, st *appstate.Store, owner *frontendruntime.FrontendOwner, frontendID string, noticesEnabled bool, onCompacted ...func(string)) compaction.Dependencies {
+	var compactedFn func(string)
+	if len(onCompacted) > 0 {
+		compactedFn = onCompacted[0]
+	}
 	runtime := runtimeView{owner: owner}
 	return compaction.Dependencies{
 		Context: contextFn, Repository: compactSessionStoreAdapter{Session: st.Session, Sessions: st.Sessions, Save: st.SaveSession},
+		OnCompacted: compactedFn,
 		Gateway: compactGateway{
 			backend: func() string {
 				if owner == nil {

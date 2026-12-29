@@ -29,6 +29,26 @@ func (s Service) ReplyAccepted(id string) (*interaction.Request, error) {
 	return s.Deps.Repository.UpdateRequest(id, interaction.Request.ReplyAccepted)
 }
 
+func (s Service) ClaimForReply(id string) (*interaction.Request, bool, error) {
+	claimed := false
+	request, err := s.Deps.Repository.UpdateRequest(id, func(r interaction.Request) interaction.Request {
+		next, ok := r.ClaimForReply()
+		claimed = ok
+		return next
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	return request, claimed, nil
+}
+
+func (s Service) ReleaseReplyClaim(id string) (*interaction.Request, error) {
+	return s.Deps.Repository.UpdateRequest(id, func(r interaction.Request) interaction.Request {
+		next, _ := r.ReleaseReplyClaim()
+		return next
+	})
+}
+
 func (s Service) FinalizeReply(id string) (*interaction.Request, error) {
 	var local bool
 	var changed bool

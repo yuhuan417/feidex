@@ -48,6 +48,7 @@ type FeishuPolicyInputs struct {
 	AnnouncementRefresh   *frontendruntime.CoalescedRefresh
 	GroupWorkspaces       workspaceapp.GroupService
 	SessionActors         *frontendruntime.SessionActors
+	Team                  *TeamService
 }
 
 func configureBotGroupEvents(inputs FeishuPolicyInputs) {
@@ -127,6 +128,9 @@ func handleBotGroupRemoved(inputs FeishuPolicyInputs, event *feishu.BotGroupEven
 			}
 		}
 		markGroupAnnouncementBotAbsent(inputs.Announcements, chatID)
+		if inputs.Team != nil {
+			inputs.Team.HandleBotRemoved(inputs.Context(), chatID)
+		}
 	})
 }
 

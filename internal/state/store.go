@@ -768,6 +768,34 @@ func (s *Store) QueueSubmission(sessionKey, submissionID string) error {
 	return s.saveLocked()
 }
 
+// QueueSubmissionPriority inserts a high-priority team approval submission
+// ahead of queued callbacks and regular inputs while preserving FIFO order
+// among team_approval items.
+func (s *Store) QueueSubmissionPriority(sessionKey, submissionID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess := s.ensureSessionLocked(sessionKey)
+	insertIdx := len(sess.Queue)
+	for i, existingID := range sess.Queue {
+		existing := s.runtime.Submissions[existingID]
+		if existing == nil || strings.TrimSpace(existing.Kind) != "team_approval" {
+			insertIdx = i
+			break
+		}
+	}
+	conversation.EnqueueAt(sess, insertIdx, submissionID)
+	sess.UpdatedAt = time.Now().Unix()
+	slog.Debug("store queue submission priority",
+		"session_key", sessionKey,
+		"submission_id", submissionID,
+		"insert_idx", insertIdx,
+		"queue_len", len(sess.Queue),
+		"queue", sess.Queue,
+	)
+	s.syncPersistentSessionLocked(sess)
+	return s.saveLocked()
+}
+
 func (s *Store) DequeueSubmission(sessionKey string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

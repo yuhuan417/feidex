@@ -23,6 +23,7 @@ type DeliveryInput struct {
 	SubmissionID  string
 	WaitingStatus string
 	NonBlocking   bool
+	DeferredCard  bool
 	TTL           time.Duration
 }
 
@@ -67,6 +68,9 @@ func (s DeliveryService) Open(ctx context.Context, input DeliveryInput, presente
 		if err := s.Repository.SetSubmissionStatus(input.SubmissionID, input.WaitingStatus); err != nil {
 			return err
 		}
+	}
+	if input.DeferredCard {
+		return nil
 	}
 	input.Request = req
 	id := strings.TrimSpace(req.FeishuMsgID)

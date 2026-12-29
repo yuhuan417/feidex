@@ -4,8 +4,8 @@ import "testing"
 
 func TestAuthoritativeRequestBoundaries(t *testing.T) {
 	for _, kind := range []string{"command", "file", "permissions", "tool_request_user_input", "tool_request_user_input_form", "mcp_elicitation_url", "mcp_elicitation_form"} {
-		if !IsServerResolvedPendingKind(kind) || !IsPendingRequestOpen("replied") {
-			t.Errorf("%s must remain open after reply until server resolution", kind)
+		if !IsServerResolvedPendingKind(kind) || !IsPendingRequestOpen("replied") || !IsPendingRequestOpen("replying") {
+			t.Errorf("%s must remain open while replying or after reply until server resolution", kind)
 		}
 	}
 	for _, kind := range []string{"async_user_input", "claude_exit_plan_mode", "upgrade", "unknown"} {

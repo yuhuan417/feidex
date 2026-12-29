@@ -106,6 +106,8 @@ func BuildClaudeSupport(inputs ClaudeSupportInputs) *claudesupport.Service {
 			}
 			return core.ResolvePlanFeedback(pendingID, feedback)
 		},
+		ClaimPendingReply:   inputs.PendingReplies.Claim,
+		ReleasePendingReply: inputs.PendingReplies.ReleaseClaim,
 		FinalizePendingReply: func(pending *state.PendingRequest) *state.PendingRequest {
 			return inputs.PendingReplies.Finalize(pending)
 		},

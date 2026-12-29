@@ -670,6 +670,12 @@ func (f *fakeFeishuClient) replyCardsSnapshot() []map[string]any {
 	return cloneTestCardSlice(f.replyCards)
 }
 
+func (f *fakeFeishuClient) sendCardsSnapshot() []map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return cloneTestCardSlice(f.sendCards)
+}
+
 func (f *fakeFeishuClient) patchedCardsSnapshot() []map[string]any {
 	f.mu.Lock()
 	defer f.mu.Unlock()

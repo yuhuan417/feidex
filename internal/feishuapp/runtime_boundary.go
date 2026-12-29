@@ -53,6 +53,6 @@ func AttachEffectRuntime(owner *runtime.FrontendOwner, client FeishuClient, fron
 // composition has created the application/runtime graph. Event callback
 // binding itself lives in internal/app's thin boundary.
 func InstallFeishuPolicies(inputs FeishuPolicyInputs) {
-	configureGroupMessagePolicy(inputs.Client, inputs.GroupMessages)
+	configureGroupMessagePolicyWithTeam(inputs.Client, inputs.GroupMessages, inputs.Team)
 	configureBotGroupEvents(inputs)
 }

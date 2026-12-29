@@ -41,6 +41,7 @@ func allCardActionPortSetsForTest() []cardActionPortSetForTest {
 		{name: "thread-menu-ports", handlers: threadMenuPortCardActionHandlers(nil)},
 		{name: "async-user-input-ports", handlers: asyncUserInputPortCardActionHandlers(AsyncUserInputActionInputs{})},
 		{name: "pending-form-cancel-ports", handlers: pendingFormCancelPortCardActionHandlers(PendingFormCancelActionInputs{})},
+		{name: "team", handlers: teamCardActionHandlers(TeamCardActionInputs{})},
 	}
 }
 

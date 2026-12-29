@@ -45,6 +45,7 @@
 - Review 表单状态由 application Review owner 处理，处理中的重复提交不得再次创建 submission。Git 查询和 backend 启动继续遵守快速 callback ack 与异步执行契约。
 - transport failure 是失去后端权威终态后的异常收口路径：session、submission、interaction 先原子提交，再刷新卡片与清理 runtime。普通 Codex `error` 通知仍只记录错误上下文，不能提前结束 turn。
 - Codex recovery、restart 和 upgrade 创建的新 client 必须把 notification/server request 交给当前 frontend runtime owner 的已组装 dispatcher；不能保留 composition 初始化前的零值 dispatcher 快照。`internal/feishuapp/codex_dispatch_rebuild_test.go` 覆盖提前构造 upgrade ports 后重建 client，验证审批 pending → replied → resolved、final item 卡片和 `turn/completed` 清理；SM-04、SM-09 的权威终点保持不变。
+- Agent Team 三级审批漏斗（Lead 代理审批路径）：仅在群 `Team.State == active`、`ApprovalPolicy == lead` 且请求归属运行中的 `team_task` 时生效。所有请求仍先通过 `interaction.DeliveryService.Open(DeferredCard: true)` 原子持久化 `PendingRequest(status="pending")` 与 `Submission(waiting_*)`；`permissions`、`mcp_elicitation_url`、`mcp_elicitation_form`、含密钥的 `tool_request_user_input`、网络访问和越界/高危命令强制直达 Level 2 人类审批卡。Level 0/Level 1/Level 2 所有写回均须先经单次 CAS `pending -> replying`（失败回滚 `replying -> pending`），确保 Lead 决策、超时升级和人类点击并发时后端至多收到一次回复。Codex reply 成功后仍只推进到 `replied`，`SM-09` / `SM-10` / `SM-11` / `SM-22` / `SM-23` 依然严格等待 `serverRequest/resolved` 才推进 `resolved` 并恢复 submission。
 
 ## 审计口径
 
@@ -111,14 +112,14 @@
 | `SM-06` | `turn/interrupt` 只请求中断，真正收口仍等 `turn/completed(interrupted)` | `internal/feishuapp/state_machine_contracts_test.go`、`internal/feishuapp/notifications_branches_test.go`、`internal/feishuapp/auto_retry_test.go` |
 | `SM-07` | `error` 只记录失败上下文，不得早于 `turn/completed(failed)` 清 session | `internal/feishuapp/state_machine_contracts_test.go`、`internal/feishuapp/critical_paths_test.go` |
 | `SM-08` | compact 走 `contextCompaction` item 生命周期，不退回 deprecated 路径 | `internal/feishuapp/compact_test.go`、`internal/feishuapp/notifications_branches_test.go` |
-| `SM-09` | command approval 必须等待 `serverRequest/resolved` 才恢复 submission | `internal/feishuapp/critical_paths_test.go`、`internal/feishuapp/item_started_server_request_test.go`、`internal/feishuapp/protocol_business_logic_test.go`、`internal/feishuapp/quiet_working_card_test.go`、`internal/codexrpc/integration_live_state_machine_test.go` |
-| `SM-10` | file approval 必须把 started item 上下文和 request payload 合并 | `internal/feishuapp/item_started_server_request_test.go`、`internal/feishuapp/critical_paths_test.go`、`internal/feishuapp/protocol_business_logic_test.go`、`internal/codexrpc/integration_live_state_machine_test.go` |
-| `SM-11` | tool user input 的 reply / resolve / resume 边界不能错 | `internal/feishuapp/critical_paths_test.go` |
+| `SM-09` | command approval 必须等待 `serverRequest/resolved` 才恢复 submission | `internal/feishuapp/critical_paths_test.go`、`internal/feishuapp/item_started_server_request_test.go`、`internal/feishuapp/protocol_business_logic_test.go`、`internal/feishuapp/quiet_working_card_test.go`、`internal/feishuapp/team_approval_integration_test.go`、`internal/codexrpc/integration_live_state_machine_test.go` |
+| `SM-10` | file approval 必须把 started item 上下文和 request payload 合并 | `internal/feishuapp/item_started_server_request_test.go`、`internal/feishuapp/critical_paths_test.go`、`internal/feishuapp/protocol_business_logic_test.go`、`internal/feishuapp/team_approval_integration_test.go`、`internal/codexrpc/integration_live_state_machine_test.go` |
+| `SM-11` | tool user input 的 reply / resolve / resume 边界不能错 | `internal/feishuapp/critical_paths_test.go`、`internal/feishuapp/team_approval_integration_test.go` |
 | `SM-26` | async question 不得当 final；独立问题卡、非阻塞回调、同 thread 答案回传及 turn 完成后保留 | `internal/feishuapp/async_user_input_test.go`、`internal/adapter/feishu/turnitem/payload_test.go` |
 | `SM-13` | dynamic tool call 当前必须显式拒绝，不能半接入半放行 | `internal/feishuapp/state_machine_contracts_test.go`、`internal/feishuapp/critical_paths_test.go` |
 | `SM-14` | `review/start` payload、review item 生命周期、final 渲染、持久化历史 | `internal/feishuapp/review_critical_test.go`、`internal/feishuapp/review_test.go`、`internal/feishuapp/protocol_business_logic_test.go`、`internal/codexrpc/integration_live_review_test.go` |
-| `SM-22` | permissions approval 的 payload、reply、resolved 恢复契约 | `internal/feishuapp/state_machine_contracts_test.go`、`internal/feishuapp/notifications_branches_test.go`、`internal/feishuapp/critical_paths_test.go` |
-| `SM-23` | MCP elicitation 的 url/form pending、reply、resolved 恢复契约 | `internal/feishuapp/state_machine_contracts_test.go`、`internal/feishuapp/notifications_branches_test.go`、`internal/feishuapp/critical_paths_test.go`、`internal/feishuapp/server_request_reply_error_test.go` |
+| `SM-22` | permissions approval 的 payload、reply、resolved 恢复契约 | `internal/feishuapp/state_machine_contracts_test.go`、`internal/feishuapp/notifications_branches_test.go`、`internal/feishuapp/critical_paths_test.go`、`internal/feishuapp/team_approval_integration_test.go` |
+| `SM-23` | MCP elicitation 的 url/form pending、reply、resolved 恢复契约 | `internal/feishuapp/state_machine_contracts_test.go`、`internal/feishuapp/notifications_branches_test.go`、`internal/feishuapp/critical_paths_test.go`、`internal/feishuapp/server_request_reply_error_test.go`、`internal/feishuapp/team_approval_integration_test.go` |
 | `SM-24` | skills/list payload、forceReload、pending/explicit skill input resolution | `internal/feishuapp/skills_test.go`、`internal/codexrpc/skills_test.go` |
 | `SM-25` | thread goal 的 set/get/clear 请求、goal 通知缓存，以及 active goal 产生的 orphan turn 绑定 | `internal/feishuapp/goal_test.go`、`internal/codexrpc/goal_test.go` |
 

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -31,10 +32,12 @@ import (
 // group message should be delivered to this local bot. It carries only
 // lightweight message metadata and raw text.
 type GroupMessagePolicyInput struct {
+	MessageID        string
 	ChatID           string
 	RootMessageID    string
 	ParentMessageID  string
 	Text             string
+	Mentions         []application.Mention
 	MentionedOpenIDs []string
 	MentionedAny     bool
 	MentionedSelf    bool
@@ -248,6 +251,15 @@ func (a *Adapter) ensureBotProfile(reason string) botProfile {
 		)
 	}
 	return profile
+}
+
+func (a *Adapter) cachedBotOpenID() string {
+	if a == nil {
+		return ""
+	}
+	a.botProfileMu.Lock()
+	defer a.botProfileMu.Unlock()
+	return strings.TrimSpace(a.botOpenID)
 }
 
 func (a *Adapter) cachedBotProfileForFetch() (botProfile, bool) {
@@ -1074,13 +1086,15 @@ func (a *Adapter) convertMessage(event *larkim.P2MessageReceiveV1) *InboundMessa
 	rootMessageID := stringValue(msg.RootId)
 	parentMessageID := stringValue(msg.ParentId)
 	policyRootMessageID := groupPolicyRootMessageID(messageID, rootMessageID, parentMessageID)
-	mentionedSelf := a.botOpenID != "" && mentioned(msg.Mentions, a.botOpenID)
-	mentionedOpenIDs := mentionedOpenIDs(msg.Mentions)
-	mentionedAny := hasMentionEvents(msg.Mentions)
+	selfOpenID := a.cachedBotOpenID()
+	mentionedSelf := selfOpenID != "" && mentioned(msg.Mentions, selfOpenID)
 	rawText := ""
 	if messageType == "text" {
 		rawText = extractText(msg.Content)
 	}
+	mentions := mentionsInText(rawText, msg.Mentions)
+	mentionedOpenIDs := mentionOpenIDs(mentions)
+	mentionedAny := hasMentionEvents(msg.Mentions)
 	mentionAll := mentionsAll(msg.Mentions, rawText)
 	synthesizedPrimaryCommand := messageType == "text" && mentionOnlyPrimaryOnCommand(rawText, msg.Mentions, mentionedOpenIDs)
 	effectiveText := rawText
@@ -1092,10 +1106,12 @@ func (a *Adapter) convertMessage(event *larkim.P2MessageReceiveV1) *InboundMessa
 	if chatType == "group" {
 		if a.groupMessagePolicy != nil {
 			if !a.groupMessagePolicy(GroupMessagePolicyInput{
+				MessageID:        messageID,
 				ChatID:           chatID,
 				RootMessageID:    policyRootMessageID,
 				ParentMessageID:  parentMessageID,
 				Text:             effectiveText,
+				Mentions:         mentions,
 				MentionedOpenIDs: mentionedOpenIDs,
 				MentionedAny:     mentionedAny,
 				MentionedSelf:    mentionedSelf,
@@ -1112,6 +1128,7 @@ func (a *Adapter) convertMessage(event *larkim.P2MessageReceiveV1) *InboundMessa
 		ChatType:         chatType,
 		RootMessageID:    rootMessageID,
 		ParentMessageID:  parentMessageID,
+		Mentions:         mentions,
 		MentionedOpenIDs: mentionedOpenIDs,
 		MentionedAny:     mentionedAny,
 		MentionedSelf:    mentionedSelf,
@@ -1735,13 +1752,21 @@ func mentioned(mentions []*larkim.MentionEvent, botOpenID string) bool {
 	return false
 }
 
-func mentionedOpenIDs(mentions []*larkim.MentionEvent) []string {
+func mentionedOpenIDsInText(rawText string, mentions []*larkim.MentionEvent) []string {
+	return mentionOpenIDs(mentionsInText(rawText, mentions))
+}
+
+func mentionsInText(rawText string, mentions []*larkim.MentionEvent) []application.Mention {
 	if len(mentions) == 0 {
 		return nil
 	}
-	seen := map[string]struct{}{}
-	out := make([]string, 0, len(mentions))
-	for _, mention := range mentions {
+	type indexedMention struct {
+		pos     int
+		order   int
+		mention application.Mention
+	}
+	items := make([]indexedMention, 0, len(mentions))
+	for i, mention := range mentions {
 		if mention == nil || mention.Id == nil || mention.Id.OpenId == nil {
 			continue
 		}
@@ -1749,11 +1774,65 @@ func mentionedOpenIDs(mentions []*larkim.MentionEvent) []string {
 		if openID == "" {
 			continue
 		}
-		if _, ok := seen[openID]; ok {
+		key := ""
+		if mention.Key != nil {
+			key = strings.TrimSpace(*mention.Key)
+		}
+		unionID := ""
+		if mention.Id.UnionId != nil {
+			unionID = strings.TrimSpace(*mention.Id.UnionId)
+		}
+		name := ""
+		if mention.Name != nil {
+			name = strings.TrimSpace(*mention.Name)
+		}
+		pos := len(rawText) + i
+		if rawText != "" && key != "" {
+			if idx := strings.Index(rawText, key); idx >= 0 {
+				pos = idx
+			}
+		}
+		items = append(items, indexedMention{
+			pos:   pos,
+			order: i,
+			mention: application.Mention{
+				Key:     key,
+				OpenID:  openID,
+				UnionID: unionID,
+				Name:    name,
+			},
+		})
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		if items[i].pos != items[j].pos {
+			return items[i].pos < items[j].pos
+		}
+		return items[i].order < items[j].order
+	})
+	seen := map[string]struct{}{}
+	out := make([]application.Mention, 0, len(items))
+	for _, item := range items {
+		if _, ok := seen[item.mention.OpenID]; ok {
 			continue
 		}
-		seen[openID] = struct{}{}
-		out = append(out, openID)
+		seen[item.mention.OpenID] = struct{}{}
+		out = append(out, item.mention)
+	}
+	return out
+}
+
+func mentionOpenIDs(mentions []application.Mention) []string {
+	if len(mentions) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(mentions))
+	for _, m := range mentions {
+		if oid := strings.TrimSpace(m.OpenID); oid != "" {
+			out = append(out, oid)
+		}
+	}
+	if len(out) == 0 {
+		return nil
 	}
 	return out
 }

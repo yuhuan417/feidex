@@ -180,6 +180,7 @@ type Bindings struct {
 	Skills                    *skill.Service
 	SkillCommands             *skills.Service
 	MCP                       *feidexMCPService
+	Team                      *TeamService
 }
 
 func (a *Frontend) AttachBindings(bindings *Bindings) { a.bindings = bindings }
