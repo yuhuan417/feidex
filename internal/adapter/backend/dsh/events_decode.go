@@ -189,6 +189,28 @@ func DecodeUserMessage(ev dshrpc.SessionEventWire) (DecodedUserMessage, bool) {
 	return out, true
 }
 
+// IsExternalTurnTrigger reports whether a DSH user-message source kind can
+// begin a turn on its own outside a Feidex submission. These are the trigger
+// sources the DSH Web UI presents as notifications that started a reply, so a
+// Feishu frontend must adopt the turn to mirror it. Internal context injections
+// (time-context, skill-catalog, compact-checkpoint, and so on) are not triggers.
+func IsExternalTurnTrigger(kind string) bool {
+	switch strings.TrimSpace(kind) {
+	case "user", "retry", "goal", "agent-message", "team-message", "subagent-settled",
+		"webhook", "schedule", "tool-jobs", "cordis-host-runner":
+		return true
+	default:
+		return false
+	}
+}
+
+// IsUserVisibleMessage reports whether a DSH user-message source belongs in
+// conversation history. It keeps trigger sources and direct question replies
+// while dropping internal context injections.
+func IsUserVisibleMessage(kind string) bool {
+	return IsExternalTurnTrigger(kind) || strings.TrimSpace(kind) == "user-question-reply"
+}
+
 // ExtractUserMessageText joins all text content blocks of a user message.
 func ExtractUserMessageText(msg DecodedUserMessage) string {
 	var parts []string

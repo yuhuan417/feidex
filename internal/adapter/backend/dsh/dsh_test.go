@@ -42,6 +42,31 @@ func TestBuildThreadHistory(t *testing.T) {
 	}
 }
 
+func TestBuildThreadHistoryIncludesSubagentNotification(t *testing.T) {
+	res := dshrpc.SessionReadResult{
+		SessionID: "sess-1",
+		Events: []dshrpc.SessionEventWire{
+			{Seq: 0, Time: 1000, Type: "turn/start", Data: json.RawMessage(`{"turn":1}`)},
+			{Seq: 1, Time: 1001, Type: "user/message", Data: json.RawMessage(`{"id":"u1","content":[{"type":"text","text":"Agent audit-26-29 sent a message: done"}],"source":{"kind":"agent-message","form":"relay","senderSessionId":"child-1"}}`)},
+			{Seq: 2, Time: 1002, Type: "user/message", Data: json.RawMessage(`{"id":"c1","content":[{"type":"text","text":"time-context"}],"source":{"kind":"time-context","form":"snapshot"}}`)},
+			{Seq: 3, Time: 1003, Type: "assistant/message", Data: json.RawMessage(`{"turn":1,"step":1,"message":{"id":"a1","content":[{"type":"text","text":"received the audit"}]}}`)},
+			{Seq: 4, Time: 1004, Type: "turn/end", Data: json.RawMessage(`{"turn":1,"reason":{"kind":"completed"}}`)},
+		},
+	}
+
+	hist := BuildThreadHistory(res)
+	if len(hist.Turns) != 1 {
+		t.Fatalf("expected 1 turn, got %d", len(hist.Turns))
+	}
+	turn := hist.Turns[0]
+	if len(turn.Inputs) != 1 || turn.Inputs[0] != "Agent audit-26-29 sent a message: done" {
+		t.Fatalf("unexpected inputs: %+v", turn.Inputs)
+	}
+	if len(turn.Outputs) != 1 || turn.Outputs[0] != "received the audit" {
+		t.Fatalf("unexpected outputs: %+v", turn.Outputs)
+	}
+}
+
 func TestBuildPromptContentWithSkillAndImage(t *testing.T) {
 	imgPath := filepath.Join(t.TempDir(), "test.png")
 	if err := os.WriteFile(imgPath, []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a}, 0o600); err != nil {

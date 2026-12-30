@@ -178,6 +178,80 @@ func TestDSHServiceTurnLifecycleAndWebSync(t *testing.T) {
 	}
 }
 
+func TestDSHServiceAdoptsSubagentNotificationTurn(t *testing.T) {
+	stream := &recordingTurnStream{}
+	adoptedCh := make(chan string, 1)
+	finishedCh := make(chan string, 1)
+	svc := NewService(Deps{
+		Cfg:         config.DSHConfig{SocketPath: filepath.Join(t.TempDir(), "unused.sock"), AutoStart: autoStartFlag(false)},
+		TurnStream:  stream,
+		AsyncRunner: func(func()) {},
+		Lifecycle: LifecycleDeps{
+			AdoptExternalTurn: func(_, _, _, sourceKind, preview string) *domainsubmission.Submission {
+				adoptedCh <- sourceKind + ":" + preview
+				return &domainsubmission.Submission{ID: "ext-subagent"}
+			},
+			FinishTurn: func(_, _, status string) {
+				finishedCh <- status
+			},
+		},
+	})
+	defer svc.Close()
+
+	svc.mu.Lock()
+	svc.sessionsByKey["feishu:chat-1"] = &sessionState{
+		SessionKey:   "feishu:chat-1",
+		SessionID:    "sess-1",
+		LastSeq:      0,
+		ToolCallByID: map[string]dshadapter.DecodedToolCall{},
+	}
+	svc.sessionKeyByID["sess-1"] = "feishu:chat-1"
+	svc.mu.Unlock()
+
+	// A background subagent message starts a fresh turn with no Feidex
+	// submission; Feishu must adopt it so the reply reaches the chat.
+	svc.handleSessionEvent(dshrpc.SessionEventWire{
+		SessionID: "sess-1", Seq: 1, Time: 1, Type: "turn/start",
+		Data: json.RawMessage(`{"turn":2}`),
+	})
+	svc.handleSessionEvent(dshrpc.SessionEventWire{
+		SessionID: "sess-1", Seq: 2, Time: 2, Type: "user/message",
+		Data: json.RawMessage(`{"id":"u2","content":[{"type":"text","text":"Agent audit-26-29 sent a message: done"}],"source":{"kind":"agent-message","form":"relay","senderSessionId":"child-1"}}`),
+	})
+	svc.handleSessionEvent(dshrpc.SessionEventWire{
+		SessionID: "sess-1", Seq: 3, Time: 3, Type: "assistant/message",
+		Data: json.RawMessage(`{"turn":2,"step":1,"message":{"id":"a2","content":[{"type":"text","text":"received the audit"}]}}`),
+	})
+	svc.handleSessionEvent(dshrpc.SessionEventWire{
+		SessionID: "sess-1", Seq: 4, Time: 4, Type: "turn/end",
+		Data: json.RawMessage(`{"turn":2,"reason":{"kind":"completed"}}`),
+	})
+
+	select {
+	case adopted := <-adoptedCh:
+		if adopted != "agent-message:Agent audit-26-29 sent a message: done" {
+			t.Fatalf("unexpected adopted notification turn %q", adopted)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for subagent notification turn adoption")
+	}
+
+	select {
+	case status := <-finishedCh:
+		if status != "completed" {
+			t.Fatalf("unexpected finish status %q", status)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for notification turn finish")
+	}
+
+	stream.mu.Lock()
+	defer stream.mu.Unlock()
+	if len(stream.done) != 1 || stream.done[0].Raw["phase"] != "final_answer" || stream.done[0].Raw["text"] != "received the audit" {
+		t.Fatalf("unexpected completed items: %+v", stream.done)
+	}
+}
+
 func TestBuildDSHToolItemCarriesShellDescriptionAndDynamicInput(t *testing.T) {
 	callWire := func(name, args string) dshrpc.SessionEventWire {
 		payload, err := json.Marshal(map[string]any{

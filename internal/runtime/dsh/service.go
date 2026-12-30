@@ -1169,7 +1169,7 @@ func (s *Service) handleSessionEvent(ev dshrpc.SessionEventWire) {
 			st.ExternalTurnAdopted = false
 		}
 		needAdopt := !isLocal && st.ExternalTurnPending && !st.ExternalTurnAdopted && turnID != "" &&
-			(msg.Source.Kind == "user" || msg.Source.Kind == "goal")
+			dshadapter.IsExternalTurnTrigger(msg.Source.Kind)
 		if needAdopt {
 			st.ExternalTurnAdopted = true
 			st.ExternalTurnPending = false
@@ -1178,8 +1178,8 @@ func (s *Service) handleSessionEvent(ev dshrpc.SessionEventWire) {
 
 		if needAdopt && s.deps.Lifecycle.AdoptExternalTurn != nil {
 			sourceKind := "web"
-			if msg.Source.Kind == "goal" {
-				sourceKind = "goal"
+			if msg.Source.Kind != "user" {
+				sourceKind = msg.Source.Kind
 			}
 			preview := dshadapter.ExtractUserMessageText(msg)
 			s.deps.Lifecycle.AdoptExternalTurn(sessionKey, sessionID, turnID, sourceKind, preview)

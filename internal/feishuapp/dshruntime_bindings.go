@@ -254,9 +254,34 @@ func adoptDSHExternalTurn(inputs DSHRuntimePortInputs, sessionKey, threadID, tur
 
 	title := "DSH Web 对话同步"
 	headerLine := "检测到在 DSH Web 端发起的新一轮对话，以下内容实时同步。"
-	if sourceKind == "goal" {
+	switch sourceKind {
+	case "goal":
 		title = "DSH Goal 自动续跑"
 		headerLine = "DSH Goal 正在自动续跑新一轮任务。"
+	case "agent-message":
+		title = "DSH 后台子任务消息"
+		headerLine = "DSH 后台子任务发来消息并触发了新一轮回复，以下内容实时同步。"
+	case "subagent-settled":
+		title = "DSH 后台子任务完成"
+		headerLine = "DSH 后台子任务已结束并触发了新一轮回复，以下内容实时同步。"
+	case "team-message":
+		title = "DSH 团队消息"
+		headerLine = "DSH Agent Team 发来消息并触发了新一轮回复，以下内容实时同步。"
+	case "tool-jobs":
+		title = "DSH 后台任务通知"
+		headerLine = "DSH 后台任务状态更新并触发了新一轮回复，以下内容实时同步。"
+	case "webhook":
+		title = "DSH 外部事件通知"
+		headerLine = "DSH 收到外部事件并触发了新一轮回复，以下内容实时同步。"
+	case "schedule":
+		title = "DSH 定时任务通知"
+		headerLine = "DSH 定时任务触发了新一轮回复，以下内容实时同步。"
+	case "cordis-host-runner":
+		title = "DSH 插件通知"
+		headerLine = "DSH 插件状态更新并触发了新一轮回复，以下内容实时同步。"
+	case "retry":
+		title = "DSH 续跑"
+		headerLine = "DSH 正在续跑上一轮回复，以下内容实时同步。"
 	}
 	bodyLines := []string{headerLine}
 	if preview := strings.TrimSpace(promptPreview); preview != "" {

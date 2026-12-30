@@ -88,7 +88,7 @@ func BuildThreadHistory(res dshrpc.SessionReadResult) backendops.ThreadHistory {
 			if !ok {
 				continue
 			}
-			if msg.Source.Kind != "user" && msg.Source.Kind != "goal" && msg.Source.Kind != "user-question-reply" {
+			if !IsUserVisibleMessage(msg.Source.Kind) {
 				continue
 			}
 			text := ExtractUserMessageText(msg)
